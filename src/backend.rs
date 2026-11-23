@@ -66,7 +66,7 @@ mod giveaways;
 mod invoices;
 mod ephemeral;
 mod communities;
-pub use communities::Community;
+pub use communities::{Community, CommunityDialog, CommunityDialogs};
 pub use ephemeral::EphemeralMsg;
 mod info;
 pub use info::{ChatDetails, MUTE_FOREVER, Member, MemberRole, NotifyState, SHARED_PAGE, SharedKind};
@@ -371,6 +371,14 @@ pub enum Cmd {
     LoadCommunities,
     /// A community's description and linked chats; answered with `Ev::CommunityChats`.
     LoadCommunityChats { id: i64, access_hash: i64 },
+    /// Folds or unfolds a community's chats in the list; only a failure is answered.
+    ToggleCommunityCollapsed { id: i64, access_hash: i64, collapsed: bool },
+    /// Chats we manage that may join a community; answered with `Ev::CommunityCandidates`.
+    LoadCommunityCandidates,
+    /// Creates a community around a chat; answered with `Ev::CommunityEdited`.
+    CreateCommunity { title: String, about: String, peer: PeerId },
+    /// Links a chat to a community or unlinks it; answered with `Ev::CommunityEdited`.
+    SetCommunityLink { id: i64, access_hash: i64, peer: PeerId, linked: bool },
     /// A callback button on an ephemeral message.
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
     /// Where a giveaway stands for us (`payments.getGiveawayInfo`); answered with `Ev::GiveawayInfo`.
@@ -1012,6 +1020,13 @@ pub enum Ev {
     AiTones(Vec<AiTone>),
     Communities(Vec<Community>),
     CommunityChats { id: i64, about: String, chats: Vec<ChatInfo> },
+    /// Community rows of the chat list and which chats they link.
+    CommunityDialogs(CommunityDialogs),
+    /// The server refused to fold it: the row's real state.
+    CommunityCollapsed { id: i64, collapsed: bool },
+    CommunityCandidates(Vec<ChatInfo>),
+    /// A community was created or a link changed, or why not.
+    CommunityEdited(Result<(), String>),
     /// A new or edited message only we see.
     Ephemeral(EphemeralMsg),
     EphemeralGone { peer: PeerId, ids: Vec<i32> },
@@ -1443,7 +1458,7 @@ impl Worker {
             cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
-            cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. }) => self.communities_cmd(cmd).await,
+            cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
             cmd @ Cmd::LoadFactChecks { .. } => self.factcheck_cmd(cmd).await,
             cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TogglePeerTranslations { .. }) => self.translate_cmd(cmd).await,
             cmd @ (Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::StopPoll { .. }) => self.polls_cmd(cmd).await,
@@ -1714,12 +1729,17 @@ impl Worker {
         let mut chats = Vec::new();
         let mut peers = Vec::new();
         let mut sounds = Vec::new();
+        let mut communities = CommunityDialogs::default();
         while chats.len() < DIALOG_LIMIT {
             let Some(d) = iter.next().await.map_err(|e| lf!("Чати: {e}", "Chats: {e}"))? else {
                 break;
             };
             let peer = d.peer();
             self.refs.lock().unwrap().insert(peer.id(), d.peer_ref());
+            if communities.add(&d) {
+                peers.push(peer.clone());
+                continue;
+            }
             let (unread, pinned, muted, archived, unread_mark, draft, (read_out, read_in)) = match &d.raw {
                 tl::enums::Dialog::Dialog(x) => {
                     let mut notifs = self.notifs.lock().unwrap();
@@ -1790,6 +1810,7 @@ impl Worker {
             peers.push(peer.clone());
         }
         self.cache_dialogs(chats.clone());
+        self.out.send(Ev::CommunityDialogs(communities));
         self.out.send(Ev::Dialogs(chats));
         self.out.send(Ev::ChatSounds(sounds));
         if let Err(e) = self.load_folders().await {

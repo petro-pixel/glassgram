@@ -51,6 +51,7 @@ mod media;
 mod info;
 mod search;
 mod password;
+pub use communities::dialogs as community_dialogs;
 pub use media::{images, sample_photo};
 use info::*;
 use manage::*;
@@ -281,7 +282,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::LoadAiTones => aicompose::tones(app),
         Cmd::GiveawayInfo { peer, id } => giveaways::info(app, peer, id),
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),
-        cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. }) => communities::handle(app, cmd),
+        cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => communities::handle(app, cmd),
         Cmd::LoadFactChecks { peer, ids } => factcheck::answer(app, peer, ids),
         Cmd::InstantView { url } => instant_view::open(app, url),
         Cmd::RichMessage { key, .. } => instant_view::open(app, key),

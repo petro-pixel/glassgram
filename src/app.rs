@@ -122,6 +122,8 @@ mod aicompose;
 mod giveaways;
 mod ephemeral;
 mod communities;
+mod communities_edit;
+mod communities_list;
 mod links;
 mod botbuttons;
 mod factcheck;
@@ -755,6 +757,7 @@ impl App {
             app.chats = chats;
             app.history = history;
             app.folders = demo::folders();
+            app.on_community_dialogs(demo::community_dialogs());
             app.folder_meta.tags = true;
             if let Some(first) = app.chats.first().map(|c| c.id) {
                 app.open_chat(first);
@@ -1216,6 +1219,10 @@ impl App {
             Ev::Ephemeral(m) => self.on_ephemeral(m),
             Ev::Communities(list) => self.on_communities(list),
             Ev::CommunityChats { id, about, chats } => self.on_community_chats(id, about, chats),
+            Ev::CommunityDialogs(d) => self.on_community_dialogs(d),
+            Ev::CommunityCollapsed { id, collapsed } => self.on_community_collapsed(id, collapsed),
+            Ev::CommunityCandidates(list) => self.on_community_candidates(list),
+            Ev::CommunityEdited(result) => self.on_community_edited(result),
             Ev::EphemeralGone { peer, ids } => self.on_ephemeral_gone(peer, ids),
             Ev::FactChecks { peer, checks } => self.on_fact_checks(peer, checks),
             Ev::InstantView { url, result } => self.on_instant_view(url, result),

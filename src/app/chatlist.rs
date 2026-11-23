@@ -678,6 +678,7 @@ impl App {
         let mut drag = self.drag.pins.take();
         let mut birthday = None;
         let mut story = None;
+        let mut community = None;
         let (dx, fade) = self.folder_slide(ui);
         let (rows, pinned) = self.list_rows(&query, drag.as_ref());
         let mut child = ui.new_child(UiBuilder::new().max_rect(list_rect.translate(vec2(dx, 0.0))));
@@ -692,7 +693,7 @@ impl App {
                     story = self.story_strip(ui);
                     birthday = self.birthday_banner(ui);
                 }
-                let rows_out = self.chat_rows(ui, &rows, pinned, &mut drag);
+                let rows_out = self.chat_blocks(ui, &rows, pinned, &query, &mut drag, &mut community);
                 clicked = rows_out.clicked;
                 menu = rows_out.menu;
                 dropped = rows_out.dropped;
@@ -727,6 +728,9 @@ impl App {
         self.drag.pins = drag;
         if let Some(order) = dropped {
             self.drop_pins(order);
+        }
+        if let Some(pick) = community {
+            self.community_pick(pick);
         }
         if let Some(id) = clicked {
             self.open_chat(id);
