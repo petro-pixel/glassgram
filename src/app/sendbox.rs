@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use eframe::egui::ColorImage;
 use crate::backend::is_image;
 use crate::zip;
-use super::photoedit::{Edit, Outcome, PhotoEditor};
+use super::photoedit::{Edit, Outcome, PhotoEditor, clip};
 
 /// Long side of a preview in the box.
 const THUMB_PX: u32 = 360;
@@ -221,7 +221,10 @@ impl SendBox {
         self.thumbs.remove(&i);
         self.edits.insert(file.clone(), (source, edit));
         self.temp.push(file.clone());
-        self.decode(ctx, vec![file]);
+        // An edited clip has no picture preview: it stays a row.
+        if is_image(&file) {
+            self.decode(ctx, vec![file]);
+        }
     }
 }
 
@@ -407,12 +410,16 @@ impl App {
                     }
                     None => std::fs::metadata(path).map(|m| crate::backend::human_size(m.len() as usize)).unwrap_or_default(),
                 };
-                let name = elided(ui, &name, 14.5, ink(), r.width() - 100.0);
+                let name = elided(ui, &name, 14.5, ink(), r.width() - 140.0);
                 ui.painter().galley(r.min + vec2(52.0, 4.0), name, ink());
                 ui.painter().text(r.min + vec2(52.0, 25.0), Align2::LEFT_TOP, size, FontId::proportional(12.0), ink_dim());
                 let x = Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), vec2(32.0, 32.0));
                 if glass::icon_button(ui, x, ("send-box-remove", i), Icon::Close, false, true).on_hover_text(l!("Прибрати", "Remove")).clicked() {
                     remove = Some(i);
+                }
+                let pen = x.translate(vec2(-38.0, 0.0));
+                if b.packing.is_none() && clip::is_clip(&b.paths[i]) && glass::icon_button(ui, pen, ("send-box-edit", i), Icon::Pencil, false, true).on_hover_text(l!("Редагувати", "Edit")).clicked() {
+                    edit = Some(i);
                 }
             }
             ui.add_space(6.0);

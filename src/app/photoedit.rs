@@ -1,19 +1,29 @@
-//! A simple photo editor for the "Send files" box, laid out like Telegram Desktop's: crop with
-//! handles and aspect presets, turning and mirroring, freehand drawing and text. The edit is kept
-//! as data over the original file, so opening the editor again continues it; "Done" renders it on
-//! a thread into a temporary file that takes the photo's place in the box.
+//! A simple photo and clip editor, laid out like Telegram Desktop's: crop with handles and aspect
+//! presets, turning, straightening and mirroring, freehand drawing with blur and an eraser, text
+//! and emoji; GIFs and videos also trim and mute. The edit is kept as data over the original file,
+//! so opening the editor again continues it; "Done" renders it on a thread into a temporary file
+//! that takes the original's place in the "Send files" box or in the message being edited.
 
 use super::*;
 use eframe::egui::{ColorImage, Pos2, Response, Vec2};
 use image::RgbaImage;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+mod brush;
+pub(super) mod clip;
 mod render;
+mod stickers;
+mod widgets;
+use widgets::{crop_frame, font_chip, slider};
 
 /// Drawing colours. They are the picture's content, not UI tokens, so they stay the same in both themes.
 const PALETTE: [[u8; 3]; 8] = [[255, 255, 255], [0, 0, 0], [235, 70, 70], [255, 149, 0], [255, 214, 10], [52, 199, 89], [10, 132, 255], [175, 82, 222]];
 /// Brush and text sizes as fractions of the picture's long side.
 const BRUSH: (f32, f32) = (0.004, 0.04);
 const TEXT: (f32, f32) = (0.03, 0.2);
+/// Straightening, in degrees either way.
+const ANGLE: f32 = 45.0;
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub(super) enum TextStyle {
@@ -31,6 +41,8 @@ pub(super) enum Font {
     Bold,
     Regular,
     Italic,
+    /// A single colour emoji; `TextItem::text` holds it.
+    Emoji,
 }
 
 impl Font {
@@ -39,13 +51,14 @@ impl Font {
             Font::Bold => format::UBUNTU_BOLD,
             Font::Regular => format::UBUNTU_REGULAR,
             Font::Italic => format::UBUNTU_ITALIC,
+            Font::Emoji => format::NOTO_COLOR_EMOJI,
         }
     }
 
     fn family(self) -> egui::FontFamily {
         match self {
             Font::Bold => egui::FontFamily::Name(format::BOLD.into()),
-            Font::Regular => egui::FontFamily::Proportional,
+            Font::Regular | Font::Emoji => egui::FontFamily::Proportional,
             Font::Italic => egui::FontFamily::Name(format::ITALIC.into()),
         }
     }
@@ -57,6 +70,8 @@ pub(super) struct Stroke {
     points: Vec<[f32; 2]>,
     color: [u8; 3],
     width: f32,
+    /// Blurs the picture under it instead of painting.
+    blur: bool,
 }
 
 #[derive(Clone)]
@@ -78,21 +93,26 @@ pub(super) struct Edit {
     /// Quarter turns clockwise.
     rot: u8,
     flip: bool,
+    /// Straightening in degrees, clockwise, after the turns: the picture grows just enough to
+    /// leave no empty corners, so the crop and drawings keep their coordinates.
+    angle: f32,
     /// Left, top, right, bottom.
     crop: [f32; 4],
     strokes: Vec<Stroke>,
     texts: Vec<TextItem>,
+    /// GIFs and videos: the part kept and the sound.
+    trim: Option<clip::Trim>,
 }
 
 impl Default for Edit {
     fn default() -> Self {
-        Self { rot: 0, flip: false, crop: [0.0, 0.0, 1.0, 1.0], strokes: Vec::new(), texts: Vec::new() }
+        Self { rot: 0, flip: false, angle: 0.0, crop: [0.0, 0.0, 1.0, 1.0], strokes: Vec::new(), texts: Vec::new(), trim: None }
     }
 }
 
 impl Edit {
     fn changed(&self) -> bool {
-        self.rot % 4 != 0 || self.flip || self.crop != [0.0, 0.0, 1.0, 1.0] || !self.strokes.is_empty() || self.texts.iter().any(|t| !t.text.trim().is_empty())
+        self.rot % 4 != 0 || self.flip || self.angle != 0.0 || self.crop != [0.0, 0.0, 1.0, 1.0] || !self.strokes.is_empty() || self.texts.iter().any(|t| !t.text.trim().is_empty()) || self.trim.is_some_and(|t| t.changed())
     }
 
     /// Moves every point as the picture moves under it.
@@ -116,6 +136,7 @@ impl Edit {
 
     fn mirror(&mut self) {
         self.flip = !self.flip;
+        self.angle = -self.angle;
         self.map_points(|[x, y]| [1.0 - x, y]);
     }
 }
@@ -125,6 +146,16 @@ enum Mode {
     Crop,
     Draw,
     Text,
+    /// GIFs and videos only.
+    Trim,
+}
+
+/// What a drag on the picture does in the Draw tab.
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Pen,
+    Blur,
+    Eraser,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -150,6 +181,7 @@ enum Drag {
     /// Crop edges being pulled (-1 left/top, 1 right/bottom, 0 untouched), or the whole frame moved.
     Crop { sx: i8, sy: i8, start: [f32; 4], from: [f32; 2] },
     Stroke,
+    Erase,
     Text { index: usize, offset: [f32; 2] },
 }
 
@@ -193,16 +225,28 @@ pub(super) struct PhotoEditor {
     /// The file in the send box the result replaces, and the original the edit applies to.
     pub(super) target: PathBuf,
     source: PathBuf,
-    loading: Option<mpsc::Receiver<Result<RgbaImage, String>>>,
+    loading: Option<mpsc::Receiver<Result<render::Loaded, String>>>,
     base: Option<RgbaImage>,
+    /// Set for a GIF or video, once it has been read.
+    clip: Option<clip::Info>,
+    /// A new frame coming after the clip's start moved.
+    poster: Option<mpsc::Receiver<Result<RgbaImage, String>>>,
+    /// Stops ffmpeg when the editor closes during a render.
+    cancel: Arc<AtomicBool>,
     /// `base` turned and mirrored as the edit says, and the turn it was made for.
     tex: Option<(TextureHandle, u8, bool)>,
+    /// The same picture blurred, for the blur brush.
+    blur_tex: Option<(TextureHandle, u8, bool)>,
     edit: Edit,
     undo: Vec<Edit>,
     mode: Mode,
     aspect: Aspect,
     color: [u8; 3],
+    tool: Tool,
     brush: f32,
+    /// The straightening slider is held: one undo step for the whole move.
+    angling: bool,
+    emoji_open: bool,
     style: TextStyle,
     font: Font,
     /// The text being edited; its field takes focus once.
@@ -221,7 +265,7 @@ impl PhotoEditor {
         let (tx, rx) = mpsc::channel();
         let (path, ctx) = (source.clone(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(render::preview(&path));
+            let _ = tx.send(if clip::is_clip(&path) { clip::load(&path) } else { render::preview(&path) });
             ctx.request_repaint();
         });
         Self {
@@ -229,13 +273,20 @@ impl PhotoEditor {
             source,
             loading: Some(rx),
             base: None,
+            clip: None,
+            poster: None,
+            cancel: Arc::new(AtomicBool::new(false)),
             tex: None,
+            blur_tex: None,
             edit: edit.unwrap_or_default(),
             undo: Vec::new(),
             mode: Mode::Crop,
             aspect: Aspect::Free,
             color: PALETTE[2],
+            tool: Tool::Pen,
             brush: 0.012,
+            angling: false,
+            emoji_open: false,
             style: TextStyle::Outline,
             font: Font::Bold,
             selected: None,
@@ -245,6 +296,11 @@ impl PhotoEditor {
             text_tex: HashMap::new(),
             saving: None,
         }
+    }
+
+    /// The original the edit applies to.
+    pub(super) fn source(&self) -> &std::path::Path {
+        &self.source
     }
 
     fn push_undo(&mut self) {
@@ -337,7 +393,7 @@ impl PhotoEditor {
         let i = if self.edit.texts.len() < before && old.is_some_and(|o| o < i) { i - 1 } else { i };
         self.selected = Some(i);
         // The tools show the picked text's look.
-        if let Some(t) = self.edit.texts.get(i) {
+        if let Some(t) = self.edit.texts.get(i).filter(|t| t.font != Font::Emoji) {
             (self.color, self.style, self.font) = (t.color, t.style, t.font);
         }
         i
@@ -348,8 +404,22 @@ impl PhotoEditor {
         if let Some(r) = self.loading.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.loading = None;
             match r {
-                Ok(img) => self.base = Some(img),
+                Ok(l) => {
+                    self.base = Some(l.img);
+                    if let Some(info) = l.clip {
+                        self.on_clip(info);
+                    }
+                }
                 Err(e) => return Some(Outcome::Failed(e)),
+            }
+        }
+        if let Some(r) = self.poster.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.poster = None;
+            // A frame that can't be read just leaves the previous one on screen.
+            if let Ok(img) = r {
+                self.base = Some(img);
+                self.tex = None;
+                self.blur_tex = None;
             }
         }
         if let Some(r) = self.saving.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -366,23 +436,43 @@ impl PhotoEditor {
             let ci = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
             self.tex = Some((ui.ctx().load_texture("photo-editor", ci, TextureOptions::LINEAR), self.edit.rot % 4, self.edit.flip));
         }
+        if let Some(base) = &self.base
+            && self.edit.strokes.iter().any(|s| s.blur)
+            && self.blur_tex.as_ref().is_none_or(|(_, r, f)| (*r, *f) != (self.edit.rot % 4, self.edit.flip))
+        {
+            let img = render::blurred_preview(base, self.edit.rot, self.edit.flip);
+            let ci = ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+            self.blur_tex = Some((ui.ctx().load_texture("photo-editor-blur", ci, TextureOptions::LINEAR), self.edit.rot % 4, self.edit.flip));
+        }
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(215));
         ui.interact(screen, ui.scope_id().with("photo-editor-bg"), Sense::click());
-        let tabs = Rect::from_center_size(pos2(screen.center().x, screen.top() + 38.0), vec2(3.0 * 112.0 + 8.0, 44.0));
+        let count = if self.clip.is_some() { 4.0 } else { 3.0 };
+        let tabs = Rect::from_center_size(pos2(screen.center().x, screen.top() + 38.0), vec2(count * 112.0 + 8.0, 44.0));
         self.tabs(ui, tabs);
-        let bar = Rect::from_center_size(pos2(screen.center().x, screen.bottom() - 46.0), vec2((screen.width() - 32.0).min(780.0), 60.0));
+        // The Text tab holds the most tools: colours, styles and fonts in one row.
+        let widest = if self.mode == Mode::Text { 920.0 } else { 780.0 };
+        let bar = Rect::from_center_size(pos2(screen.center().x, screen.bottom() - 46.0), vec2((screen.width() - 32.0).min(widest), 60.0));
         let mut canvas = Rect::from_min_max(pos2(screen.left() + 24.0, tabs.bottom() + 16.0), pos2(screen.right() - 24.0, bar.top() - 16.0));
         if self.mode == Mode::Text && self.selected.is_some() {
-            let extra = Rect::from_center_size(pos2(screen.center().x, bar.top() - 34.0), vec2(bar.width().min(560.0), 52.0));
+            // An emoji has no text to type, so its bar is just the size and delete.
+            let emoji = self.selected.and_then(|i| self.edit.texts.get(i)).is_some_and(|t| t.font == Font::Emoji);
+            let extra = Rect::from_center_size(pos2(screen.center().x, bar.top() - 34.0), vec2(bar.width().min(if emoji { 212.0 } else { 560.0 }), 52.0));
             canvas.max.y = extra.top() - 12.0;
             self.text_bar(ui, extra);
+        } else if self.mode == Mode::Crop {
+            let extra = Rect::from_center_size(pos2(screen.center().x, bar.top() - 30.0), vec2(bar.width().min(420.0), 44.0));
+            canvas.max.y = extra.top() - 12.0;
+            self.angle_bar(ui, extra);
         }
         let outcome = self.bar(ui, bar);
         if self.tex.is_some() {
             self.canvas(ui, canvas);
         } else {
             bubbles::spinner(ui.painter(), canvas.center(), 14.0);
+        }
+        if self.emoji_open {
+            self.emoji_picker(ui, bar);
         }
         outcome.or_else(|| self.keys(ui))
     }
@@ -396,6 +486,10 @@ impl PhotoEditor {
             self.undo();
         }
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            // Esc closes the picker first, so it can't throw away the whole edit.
+            if std::mem::take(&mut self.emoji_open) {
+                return None;
+            }
             return Some(Outcome::Cancel);
         }
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter)) {
@@ -413,10 +507,14 @@ impl PhotoEditor {
             return Some(Outcome::Cancel);
         }
         let (tx, rx) = mpsc::channel();
-        let (path, edit, ctx) = (self.source.clone(), self.edit.clone(), ctx.clone());
+        let (path, edit, ctx, info, cancel) = (self.source.clone(), self.edit.clone(), ctx.clone(), self.clip, self.cancel.clone());
         std::thread::spawn(move || {
+            let result = match &info {
+                Some(info) => clip::render(&path, info, &edit, &cancel),
+                None => render::render(&path, &edit),
+            };
             // The editor was closed meanwhile: nobody will send the file.
-            if let Err(mpsc::SendError(Ok(file))) = tx.send(render::render(&path, &edit)) {
+            if let Err(mpsc::SendError(Ok(file))) = tx.send(result) {
                 let _ = std::fs::remove_file(file);
             }
             ctx.request_repaint();
@@ -428,7 +526,10 @@ impl PhotoEditor {
     /// Crop / Draw / Text, a segmented capsule at the top.
     fn tabs(&mut self, ui: &mut Ui, rect: Rect) {
         glass::glass(ui.painter(), rect, Glass::panel(rect.height() / 2.0).with_shadow());
-        let modes = [(Mode::Crop, Icon::Crop, l!("Обрізати", "Crop")), (Mode::Draw, Icon::Brush, l!("Малювати", "Draw")), (Mode::Text, Icon::Text, l!("Текст", "Text"))];
+        let mut modes = vec![(Mode::Crop, Icon::Crop, l!("Обрізати", "Crop")), (Mode::Draw, Icon::Brush, l!("Малювати", "Draw")), (Mode::Text, Icon::Text, l!("Текст", "Text"))];
+        if self.clip.is_some() {
+            modes.push((Mode::Trim, Icon::Scissors, l!("Тривалість", "Trim")));
+        }
         for (k, (mode, icon, label)) in modes.into_iter().enumerate() {
             let r = Rect::from_min_size(pos2(rect.left() + 4.0 + k as f32 * 112.0, rect.top() + 4.0), vec2(112.0, rect.height() - 8.0));
             let resp = ui.interact(r, ui.scope_id().with(("photo-editor-tab", k)), Sense::click());
@@ -447,6 +548,7 @@ impl PhotoEditor {
                 self.drop_empty();
                 self.mode = mode;
                 self.drag = None;
+                self.emoji_open = false;
             }
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -479,6 +581,7 @@ impl PhotoEditor {
             Mode::Crop => self.crop_tools(&mut child),
             Mode::Draw => self.draw_tools(&mut child),
             Mode::Text => self.text_tools(&mut child),
+            Mode::Trim => self.trim_tools(&mut child),
         }
         out
     }
@@ -506,7 +609,7 @@ impl PhotoEditor {
             }
         }
         ui.add_space(6.0);
-        let reset = self.edit.crop != [0.0, 0.0, 1.0, 1.0] || self.edit.rot % 4 != 0 || self.edit.flip;
+        let reset = self.edit.crop != [0.0, 0.0, 1.0, 1.0] || self.edit.rot % 4 != 0 || self.edit.flip || self.edit.angle != 0.0;
         if Self::tool(ui, "reset", Icon::Reload, l!("Скинути", "Reset"), reset) {
             self.push_undo();
             // Turn back to the original, keeping what was drawn in place on the photo.
@@ -517,37 +620,34 @@ impl PhotoEditor {
                     self.edit.rotate_left();
                 }
             }
+            self.edit.angle = 0.0;
             self.edit.crop = [0.0, 0.0, 1.0, 1.0];
             self.aspect = Aspect::Free;
         }
     }
 
-    fn swatches(&mut self, ui: &mut Ui) {
-        for c in PALETTE {
-            let (r, resp) = ui.allocate_exact_size(vec2(28.0, 40.0), Sense::click());
-            let p = ui.painter();
-            if self.color == c {
-                p.circle_stroke(r.center(), 13.0, egui::Stroke::new(2.0, ink()));
-            }
-            // A thin ring keeps white and black visible on either theme's glass.
-            p.circle_filled(r.center(), 9.5, Color32::from_rgb(c[0], c[1], c[2]));
-            p.circle_stroke(r.center(), 9.5, egui::Stroke::new(1.0, glass::veil(60)));
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if resp.clicked() {
-                self.set_color(c);
+    fn draw_tools(&mut self, ui: &mut Ui) {
+        let tools = [(Tool::Pen, Icon::Brush, l!("Пензель", "Brush")), (Tool::Blur, Icon::Blur, l!("Розмиття", "Blur")), (Tool::Eraser, Icon::Eraser, l!("Гумка", "Eraser"))];
+        for (tool, icon, hint) in tools {
+            let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+            if glass::icon_button(ui, r, ("photo-editor-tool", tool as u8), icon, self.tool == tool, true).on_hover_text(hint).clicked() {
+                self.tool = tool;
             }
         }
-    }
-
-    fn draw_tools(&mut self, ui: &mut Ui) {
-        self.swatches(ui);
-        ui.add_space(8.0);
+        ui.add_space(4.0);
+        // Blur and the eraser have no colour.
+        if self.tool == Tool::Pen {
+            self.swatches(ui);
+            ui.add_space(4.0);
+        }
         slider(ui, &mut self.brush, BRUSH, 120.0);
         let dot = 3.0 + 11.0 * (self.brush - BRUSH.0) / (BRUSH.1 - BRUSH.0);
         let (r, _) = ui.allocate_exact_size(vec2(30.0, 40.0), Sense::hover());
-        ui.painter().circle_filled(r.center(), dot, Color32::from_rgb(self.color[0], self.color[1], self.color[2]));
+        if self.tool == Tool::Pen {
+            ui.painter().circle_filled(r.center(), dot, Color32::from_rgb(self.color[0], self.color[1], self.color[2]));
+        } else {
+            ui.painter().circle_stroke(r.center(), dot, egui::Stroke::new(1.5, ink()));
+        }
         ui.add_space(4.0);
         let can = !self.undo.is_empty();
         if Self::tool(ui, "undo", Icon::Undo, l!("Скасувати дію", "Undo"), can) {
@@ -559,6 +659,9 @@ impl PhotoEditor {
         if Self::tool(ui, "add-text", Icon::Plus, l!("Додати текст", "Add text"), true) {
             let [x0, y0, x1, y1] = self.edit.crop;
             self.add_text([(x0 + x1) / 2.0, (y0 + y1) / 2.0]);
+        }
+        if Self::tool(ui, "add-emoji", Icon::Smile, l!("Додати емодзі", "Add emoji"), true) {
+            self.emoji_open = !self.emoji_open;
         }
         self.swatches(ui);
         ui.add_space(4.0);
@@ -573,7 +676,11 @@ impl PhotoEditor {
         for f in [Font::Bold, Font::Regular, Font::Italic] {
             if font_chip(ui, f, self.font == f).clicked() {
                 self.font = f;
-                self.restyle(|t| t.font = f);
+                self.restyle(|t| {
+                    if t.font != Font::Emoji {
+                        t.font = f;
+                    }
+                });
             }
         }
     }
@@ -586,18 +693,23 @@ impl PhotoEditor {
         let del = Rect::from_center_size(pos2(inner.right() - 20.0, inner.center().y), vec2(40.0, 40.0));
         let size = Rect::from_min_max(pos2(del.left() - 136.0, inner.top()), pos2(del.left() - 8.0, inner.bottom()));
         let field = Rect::from_min_max(inner.min, pos2(size.left() - 8.0, inner.bottom()));
-        let mut text = self.edit.texts[i].text.clone();
-        let resp = glass::text_field(ui, field, &mut text, l!("Текст", "Text"), false);
-        if self.focus {
+        // An emoji has nothing to type; its bar is only the size and delete.
+        if self.edit.texts[i].font == Font::Emoji {
             self.focus = false;
-            resp.request_focus();
-        }
-        if text != self.edit.texts[i].text {
-            if self.typing != Some(i) {
-                self.push_undo();
-                self.typing = Some(i);
+        } else {
+            let mut text = self.edit.texts[i].text.clone();
+            let resp = glass::text_field(ui, field, &mut text, l!("Текст", "Text"), false);
+            if self.focus {
+                self.focus = false;
+                resp.request_focus();
             }
-            self.edit.texts[i].text = text;
+            if text != self.edit.texts[i].text {
+                if self.typing != Some(i) {
+                    self.push_undo();
+                    self.typing = Some(i);
+                }
+                self.edit.texts[i].text = text;
+            }
         }
         let mut child = ui.new_child(UiBuilder::new().max_rect(size).layout(egui::Layout::left_to_right(Align::Center)));
         let mut s = self.edit.texts[i].size;
@@ -625,13 +737,17 @@ impl PhotoEditor {
             Mode::Crop => self.crop_input(ui, &resp, &view),
             Mode::Draw => self.draw_input(&resp, &view),
             Mode::Text => self.text_input(&resp, &view, &boxes),
+            Mode::Trim => {}
         }
         let p = ui.painter_at(view.rect);
         if let Some((tex, _, _)) = &self.tex {
-            p.image(tex.id(), view.rect, view.region, Color32::WHITE);
+            p.add(brush::picture_mesh(tex.id(), &view, size, self.edit.angle));
+        }
+        if let Some((tex, _, _)) = &self.blur_tex {
+            p.add(brush::blur_mesh(tex.id(), &self.edit.strokes, &view, size, self.edit.angle));
         }
         let long = view.long();
-        for s in &self.edit.strokes {
+        for s in self.edit.strokes.iter().filter(|s| !s.blur) {
             let c = Color32::from_rgb(s.color[0], s.color[1], s.color[2]);
             let w = (s.width * long).max(1.0);
             let pts: Vec<Pos2> = s.points.iter().map(|q| view.to_screen(*q)).collect();
@@ -657,6 +773,13 @@ impl PhotoEditor {
             if self.mode == Mode::Text && self.selected == Some(i) {
                 p.rect_stroke(r.expand(4.0), 8.0, egui::Stroke::new(1.5, rgba(glass::ON_DARK, 220)), egui::StrokeKind::Outside);
             }
+        }
+        if self.mode == Mode::Draw
+            && self.tool != Tool::Pen
+            && let Some(h) = resp.hover_pos()
+        {
+            let r = self.brush * long * if self.tool == Tool::Eraser { 1.0 } else { 0.5 };
+            p.circle_stroke(h, r.max(2.0), egui::Stroke::new(1.5, rgba(glass::ON_DARK, 220)));
         }
         if self.mode == Mode::Crop {
             // The handles stand a little past the picture's edge.
@@ -769,11 +892,28 @@ impl PhotoEditor {
         if resp.hovered() {
             resp.ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
         }
+        if self.tool == Tool::Eraser {
+            if resp.drag_started() {
+                self.push_undo();
+                self.drag = Some(Drag::Erase);
+            }
+            if let (Some(Drag::Erase), Some(pos)) = (&self.drag, resp.interact_pointer_pos()) {
+                let size = self.size();
+                let long = size.x.max(size.y).max(1.0);
+                brush::erase(&mut self.edit.strokes, view.to_norm(pos), self.brush, [size.x / long, size.y / long]);
+            }
+            if resp.drag_stopped() {
+                self.drag = None;
+            }
+            return;
+        }
         if resp.drag_started()
             && let Some(pos) = resp.interact_pointer_pos()
         {
             self.push_undo();
-            self.edit.strokes.push(Stroke { points: vec![view.to_norm(pos)], color: self.color, width: self.brush });
+            // Blur is a wider stroke than a line of the same setting would need to be seen.
+            let width = if self.tool == Tool::Blur { self.brush * 3.0 } else { self.brush };
+            self.edit.strokes.push(Stroke { points: vec![view.to_norm(pos)], color: self.color, width, blur: self.tool == Tool::Blur });
             self.drag = Some(Drag::Stroke);
         }
         if resp.drag_stopped() {
@@ -832,6 +972,12 @@ impl PhotoEditor {
     }
 }
 
+impl Drop for PhotoEditor {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The text's look and size, for its cached picture.
 fn text_key(t: &TextItem, px: f32) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -840,83 +986,17 @@ fn text_key(t: &TextItem, px: f32) -> u64 {
     h.finish()
 }
 
-/// Darkens what the crop cuts off and draws the frame: thirds, edges and corner handles.
-fn crop_frame(p: &egui::Painter, view: &View, crop: Rect) {
-    let r = Rect::from_min_max(view.to_screen([crop.min.x, crop.min.y]), view.to_screen([crop.max.x, crop.max.y]));
-    let full = view.rect;
-    let shade = Color32::from_black_alpha(150);
-    for s in [
-        Rect::from_min_max(full.min, pos2(full.right(), r.top())),
-        Rect::from_min_max(pos2(full.left(), r.bottom()), full.max),
-        Rect::from_min_max(pos2(full.left(), r.top()), pos2(r.left(), r.bottom())),
-        Rect::from_min_max(pos2(r.right(), r.top()), pos2(full.right(), r.bottom())),
-    ] {
-        p.rect_filled(s, 0.0, shade);
-    }
-    let thin = egui::Stroke::new(1.0, rgba(glass::ON_DARK, 90));
-    for k in 1..3 {
-        let f = k as f32 / 3.0;
-        p.line_segment([pos2(r.left() + r.width() * f, r.top()), pos2(r.left() + r.width() * f, r.bottom())], thin);
-        p.line_segment([pos2(r.left(), r.top() + r.height() * f), pos2(r.right(), r.top() + r.height() * f)], thin);
-    }
-    p.rect_stroke(r, 0.0, egui::Stroke::new(1.5, glass::ON_DARK), egui::StrokeKind::Inside);
-    let (len, w) = (20.0_f32.min(r.width() / 2.0).min(r.height() / 2.0), 4.0);
-    let thick = egui::Stroke::new(w, glass::ON_DARK);
-    for (c, dx, dy) in [(r.left_top(), 1.0, 1.0), (r.right_top(), -1.0, 1.0), (r.left_bottom(), 1.0, -1.0), (r.right_bottom(), -1.0, -1.0)] {
-        // Just outside the frame, so they never hide the picture's edge.
-        let c = c - vec2(dx, dy) * (w / 2.0);
-        p.line_segment([c - vec2(dx * w / 2.0, 0.0), c + vec2(dx * len, 0.0)], thick);
-        p.line_segment([c, c + vec2(0.0, dy * len)], thick);
-    }
-}
-
-/// A horizontal slider over `range`; returns whether it moved.
-fn slider(ui: &mut Ui, value: &mut f32, range: (f32, f32), width: f32) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click_and_drag());
-    let line = Rect::from_center_size(r.center(), vec2(r.width() - 16.0, 4.0));
-    let mut moved = false;
-    if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
-        let f = ((pos.x - line.left()) / line.width()).clamp(0.0, 1.0);
-        *value = range.0 + (range.1 - range.0) * f;
-        moved = true;
-    }
-    let f = ((*value - range.0) / (range.1 - range.0)).clamp(0.0, 1.0);
-    let p = ui.painter();
-    p.rect_filled(line, 2.0, glass::veil(40));
-    let x = line.left() + line.width() * f;
-    p.rect_filled(Rect::from_min_max(line.min, pos2(x, line.bottom())), 2.0, ACCENT);
-    p.circle_filled(pos2(x, line.center().y), 8.0, ink());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    moved
-}
-
-/// A capsule showing "Aa" in a font.
-fn font_chip(ui: &mut Ui, font: Font, selected: bool) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(40.0, 32.0), Sense::click());
-    let p = ui.painter();
-    if selected {
-        glass::glass(p, rect, Glass::tinted(16.0, ACCENT, 110));
-    } else {
-        p.rect_filled(rect, 16.0, glass::veil(if resp.hovered() { 24 } else { 10 }));
-    }
-    p.text(rect.center(), Align2::CENTER_CENTER, "Aa", FontId::new(14.0, font.family()), ink());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp.on_hover_text(match font {
-        Font::Bold => l!("Жирний", "Bold"),
-        Font::Regular => l!("Звичайний шрифт", "Regular"),
-        Font::Italic => l!("Курсив", "Italic"),
-    })
-}
-
 impl App {
     /// "Sample photo" in the attach menu of the demo, so the send box and the editor can be tried without files.
     pub(super) fn demo_photo_item(&mut self, ui: &mut Ui, peer: PeerId) {
         if self.demo && glass::menu_button(ui, Icon::Image, l!("Зразок фото", "Sample photo")).clicked() {
             match demo::sample_photo() {
+                Ok(path) => self.send_files(peer, vec![path], false),
+                Err(e) => self.toast = Some((e, 0.0, true)),
+            }
+        }
+        if self.demo && glass::menu_button(ui, Icon::Video, l!("Зразок відео", "Sample video")).clicked() {
+            match demo::sample_clip() {
                 Ok(path) => self.send_files(peer, vec![path], false),
                 Err(e) => self.toast = Some((e, 0.0, true)),
             }

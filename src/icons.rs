@@ -136,6 +136,10 @@ pub enum Icon {
     Brush,
     Text,
     Undo,
+    /// Photo editor: the blur brush, the eraser, trimming a clip.
+    Blur,
+    Eraser,
+    Scissors,
     /// Channel boosts.
     Zap,
     /// Statistics.
@@ -246,6 +250,9 @@ fn svg(icon: Icon) -> Option<&'static str> {
         Icon::ArrowDownLeft => include_str!("../assets/icons/arrow-down-left.svg"),
         Icon::RotateCcw => include_str!("../assets/icons/rotate-ccw.svg"),
         Icon::Flip => include_str!("../assets/icons/flip-horizontal-2.svg"),
+        Icon::Blur => include_str!("../assets/icons/droplets.svg"),
+        Icon::Eraser => include_str!("../assets/icons/eraser.svg"),
+        Icon::Scissors => include_str!("../assets/icons/scissors.svg"),
         Icon::Crop => include_str!("../assets/icons/crop.svg"),
         Icon::Brush => include_str!("../assets/icons/brush.svg"),
         Icon::Text => include_str!("../assets/icons/type.svg"),
@@ -430,6 +437,9 @@ pub fn name(icon: Icon) -> &'static str {
         Icon::ArrowDownLeft => l!("Вхідний дзвінок", "Incoming call"),
         Icon::RotateCcw => l!("Повернути", "Rotate"),
         Icon::Flip => l!("Віддзеркалити", "Flip"),
+        Icon::Blur => l!("Розмиття", "Blur"),
+        Icon::Eraser => l!("Гумка", "Eraser"),
+        Icon::Scissors => l!("Тривалість", "Trim"),
         Icon::Crop => l!("Обрізати", "Crop"),
         Icon::Brush => l!("Малювати", "Draw"),
         Icon::Text => l!("Текст", "Text"),

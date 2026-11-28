@@ -199,7 +199,9 @@ fn queued(app: &mut App, cmd: Cmd) {
         }
         // The app ticks and adds items on its own; there is no server to confirm.
         Cmd::ToggleTodo { .. } | Cmd::AppendTodo { .. } => {}
-        Cmd::EditMedia { peer, id, text, path, as_file, spoiler, above } => {
+        // The demo's photos are only textures, so the sample picture stands in for the file.
+        Cmd::PhotoForEdit { peer, id } => app.push_event(Ev::PhotoForEdit { peer, id, path: media::sample_photo() }),
+        Cmd::EditMedia { peer, id, text, path, as_file, spoiler, above, temp } => {
             let Some(old) = app.demo_history().find(|(p, _, _)| *p == peer).and_then(|(_, _, msgs)| msgs.iter().find(|m| m.id == id)).cloned() else { return };
             let (plain, ents) = format::parse(&text);
             let m = Msg { text: plain.clone(), spans: format::from_entities(&plain, &ents, 0), edited: true, photo: false, file: None, media: None, spoiler, invert_media: above, ..old };
@@ -216,6 +218,9 @@ fn queued(app: &mut App, cmd: Cmd) {
                     let size = std::fs::metadata(&path).map(|x| crate::backend::human_size(x.len() as usize)).unwrap_or_default();
                     app.push_event(Ev::MediaReplaced(Msg { file: Some((name, size)), ..m }));
                 }
+            }
+            if temp {
+                let _ = std::fs::remove_file(&path);
             }
         }
         _ => {}

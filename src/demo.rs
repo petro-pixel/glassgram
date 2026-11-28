@@ -52,7 +52,7 @@ mod info;
 mod search;
 mod password;
 pub use communities::dialogs as community_dialogs;
-pub use media::{images, sample_photo};
+pub use media::{images, sample_clip, sample_photo};
 use info::*;
 use manage::*;
 use media::*;
@@ -260,7 +260,7 @@ fn outgoing(peer: PeerId, markup: String, reply_to: Option<i32>) -> Msg {
 
 pub fn handle(app: &mut App, cmd: Cmd) {
     match cmd {
-        cmd @ (Cmd::Send { .. } | Cmd::DeleteScheduled { .. } | Cmd::SendScheduledNow { .. } | Cmd::InlineQuery { .. } | Cmd::SendInline { .. } | Cmd::WebPreview { .. } | Cmd::LoadMentions { .. } | Cmd::LoadBotCommands { .. } | Cmd::Forward { .. } | Cmd::PlayGame { .. } | Cmd::PressButton { .. } | Cmd::SendDice { .. } | Cmd::SendQueued { .. } | Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::SendTodo { .. } | Cmd::ToggleTodo { .. } | Cmd::AppendTodo { .. } | Cmd::EditMedia { .. }) => messaging::handle(app, cmd),
+        cmd @ (Cmd::Send { .. } | Cmd::DeleteScheduled { .. } | Cmd::SendScheduledNow { .. } | Cmd::InlineQuery { .. } | Cmd::SendInline { .. } | Cmd::WebPreview { .. } | Cmd::LoadMentions { .. } | Cmd::LoadBotCommands { .. } | Cmd::Forward { .. } | Cmd::PlayGame { .. } | Cmd::PressButton { .. } | Cmd::SendDice { .. } | Cmd::SendQueued { .. } | Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::SendTodo { .. } | Cmd::ToggleTodo { .. } | Cmd::AppendTodo { .. } | Cmd::EditMedia { .. } | Cmd::PhotoForEdit { .. }) => messaging::handle(app, cmd),
         cmd @ (Cmd::LoadStickers
         | Cmd::OpenStickerSet(_)
         | Cmd::InstallStickerSet { .. }

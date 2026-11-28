@@ -428,7 +428,7 @@ pub const UBUNTU_ITALIC: &[u8] = include_bytes!("../assets/fonts/Ubuntu-Italic.t
 
 /// Noto Color Emoji (SIL OFL 1.1, `assets/fonts/OFL-NotoColorEmoji.txt`), the COLRv1 build of
 /// release v2.051: Emoji 17.0, with ZWJ sequences, skin tones and flags shaped as ligatures.
-const NOTO_COLOR_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoColorEmoji-COLRv1.ttf");
+pub(crate) const NOTO_COLOR_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoColorEmoji-COLRv1.ttf");
 
 /// Ubuntu font (Ubuntu Font Licence, `assets/fonts/UFL.txt`), embedded in the program.
 /// The default egui fonts stay as fallbacks, for symbols missing from Ubuntu and the emoji font.

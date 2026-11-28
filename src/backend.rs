@@ -216,7 +216,10 @@ pub enum Cmd {
     Edit { peer: PeerId, id: i32, text: String },
     /// Replace a sent message's photo or file with `path` (`as_file`: an image as a document),
     /// keeping its spoiler and caption position; answered with `Ev::MediaReplaced`.
-    EditMedia { peer: PeerId, id: i32, text: String, path: PathBuf, as_file: bool, spoiler: bool, above: bool },
+    /// `temp`: the file is the photo editor's, deleted once the upload is over.
+    EditMedia { peer: PeerId, id: i32, text: String, path: PathBuf, as_file: bool, spoiler: bool, above: bool, temp: bool },
+    /// The sent photo as a file, for the photo editor; answered with `Ev::PhotoForEdit`.
+    PhotoForEdit { peer: PeerId, id: i32 },
     Delete { peer: PeerId, ids: Vec<i32> },
     LoadFullPhoto { peer: PeerId, id: i32 },
     /// Set a reaction (`None` removes ours).
@@ -785,6 +788,8 @@ pub enum Ev {
     PollVotes { peer: PeerId, id: i32, more: bool, voters: Vec<PollVoter>, next: Option<String> },
     /// A message whose media was replaced: its old pictures and files are stale.
     MediaReplaced(Msg),
+    /// A sent photo on disk (from the media cache), to open in the editor.
+    PhotoForEdit { peer: PeerId, id: i32, path: Result<PathBuf, String> },
     /// `peer: None`: deletion not tied to a channel (private chats and small groups).
     Deleted { ids: Vec<i32>, peer: Option<PeerId> },
     Image { key: ImgKey, image: ColorImage },
@@ -1424,7 +1429,7 @@ impl Worker {
             cmd @ (Cmd::LoadParticipants { .. } | Cmd::EditAdmin { .. } | Cmd::RestrictMember { .. } | Cmd::BanMember { .. } | Cmd::UnbanMember { .. }) => self.manage_cmd(cmd).await,
             cmd @ (Cmd::LoadInviteLinks(_) | Cmd::SaveInviteLink { .. } | Cmd::RevokeInviteLink { .. } | Cmd::DeleteInviteLink { .. } | Cmd::DeleteRevokedInvites(_) | Cmd::LoadJoinRequests(_) | Cmd::AnswerJoinRequest { .. }) => self.invites_cmd(cmd).await,
             cmd @ (Cmd::CheckChatlist(_) | Cmd::CheckChatlistUpdates(_) | Cmd::AskLeaveChatlist(_) | Cmd::ApplyChatlist { .. }) => self.chatlists_cmd(cmd).await,
-            cmd @ Cmd::EditMedia { .. } => self.edit_media_cmd(cmd).await,
+            cmd @ (Cmd::EditMedia { .. } | Cmd::PhotoForEdit { .. }) => self.edit_media_cmd(cmd).await,
             cmd @ (Cmd::Send { .. } | Cmd::SendSticker { .. } | Cmd::Forward { .. } | Cmd::Edit { .. } | Cmd::Delete { .. } | Cmd::React { .. } | Cmd::Vote { .. }) => self.send_cmd(cmd).await,
             cmd @ (Cmd::RequestCode(..) | Cmd::SubmitCode(..) | Cmd::SetUpLoginEmail(..) | Cmd::ResetLoginEmail | Cmd::SubmitPassword(..) | Cmd::QrLogin | Cmd::QrPassword(..) | Cmd::QrSuccess(..) | Cmd::Logout) => self.login_cmd(cmd).await,
             cmd @ (Cmd::LoadSessions | Cmd::TerminateSession(..) | Cmd::TerminateOtherSessions) => self.sessions_cmd(cmd).await,

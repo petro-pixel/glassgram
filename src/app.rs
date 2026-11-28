@@ -1087,6 +1087,7 @@ impl App {
             }
             Ev::NewMsg(m) => self.on_new_message(m),
             Ev::MediaReplaced(m) => self.on_media_replaced(m),
+            Ev::PhotoForEdit { peer, id, path } => self.on_photo_for_edit(peer, id, path),
             Ev::PollVotes { peer, id, more, voters, next } => self.on_poll_votes(peer, id, more, voters, next),
             Ev::Edited(m) => {
                 if let Some(x) = self.history.get_mut(&m.peer).and_then(|l| l.iter_mut().find(|x| x.id == m.id)) {
@@ -1789,6 +1790,7 @@ impl eframe::App for App {
         self.share_view(ui);
         self.todo_view(ui);
         self.send_box_view(ui);
+        self.edit_media_view(ui);
         self.chat_edit_view(ui);
         self.admin_log_view(ui);
         self.stats_view(ui);

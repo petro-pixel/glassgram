@@ -303,7 +303,8 @@ impl App {
         // Editing a photo or file: a button to replace it, and the new file's name under the title.
         let replaced = self.editing_media().is_some().then(|| self.replace_button(ui, Rect::from_center_size(pos2(close.left() - 22.0, rect.center().y), vec2(34.0, 34.0)))).flatten();
         let what = replaced.unwrap_or(what);
-        let w = rect.width() - 100.0;
+        self.edit_photo_button(ui, Rect::from_center_size(pos2(close.left() - 60.0, rect.center().y), vec2(34.0, 34.0)));
+        let w = rect.width() - if self.editing_media().is_some_and(|m| m.photo) { 140.0 } else { 100.0 };
         let g1 = elided(ui, &who, 12.5, ACCENT, w);
         let g2 = elided(ui, &what, 13.0, ink_dim(), w);
         p.galley(pos2(rect.left() + 46.0, rect.top() + 5.0), g1, ACCENT);

@@ -5,13 +5,25 @@ use super::*;
 
 impl Worker {
     pub(super) async fn edit_media_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
-        let Cmd::EditMedia { peer, id, text, path, as_file, spoiler, above } = cmd else { return Ok(()) };
         let client = self.client()?;
+        if let Cmd::PhotoForEdit { peer, id } = cmd {
+            let r = self.peer_ref(peer)?;
+            let out = self.out.clone();
+            tokio::spawn(async move {
+                let path = cache_media(&client, r, id).await;
+                out.send(Ev::PhotoForEdit { peer, id, path });
+            });
+            return Ok(());
+        }
+        let Cmd::EditMedia { peer, id, text, path, as_file, spoiler, above, temp } = cmd else { return Ok(()) };
         let r = self.peer_ref(peer)?;
         let (out, loader, names) = (self.out.clone(), self.loader.clone(), self.names.clone());
         // Uploading takes a while: other commands go on meanwhile.
         tokio::spawn(async move {
             let res = replace(&client, r, id, &text, &path, as_file, spoiler, above, &out).await;
+            if temp {
+                let _ = std::fs::remove_file(&path);
+            }
             let m = match res {
                 Ok(m) => m,
                 Err(e) => return out.send(Ev::Error(lf!("Не вдалося замінити: {e}", "Could not replace: {e}"))),

@@ -178,6 +178,10 @@ pub(super) fn story_picture(id: i32) -> ColorImage {
 }
 
 /// A sunset picture in a temporary file, for trying the send box and the photo editor in the demo.
+pub fn sample_clip() -> Result<std::path::PathBuf, String> {
+    clip(83).ok_or_else(|| l!("Потрібен ffmpeg", "ffmpeg is needed").to_owned())
+}
+
 pub fn sample_photo() -> Result<std::path::PathBuf, String> {
     let (w, h) = (1200u32, 800u32);
     let img = image::RgbImage::from_fn(w, h, |x, y| {
