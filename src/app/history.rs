@@ -385,7 +385,7 @@ impl App {
                 ui.scroll_to_rect(row, Some(Align::Center));
             }
             let a = (1.0 - age / JUMP_FLASH).clamp(0.0, 1.0) as f32;
-            ui.painter().rect_filled(row.shrink2(vec2(4.0, 0.0)), 14.0, rgba(ACCENT, (a * 70.0) as u8));
+            ui.painter().rect_filled(row.shrink2(vec2(4.0, 0.0)), 14.0, rgba(glass::chat_accent(), (a * 70.0) as u8));
         }
         action
     }

@@ -307,8 +307,12 @@ pub enum Cmd {
     LoadChatWallPaper(PeerId),
     /// A wallpaper's picture or pattern into `wallpapers/`; answered with `Ev::WallPaperFile`.
     DownloadWallPaper(WallPaper),
-    /// A chat's own wallpaper for us (`messages.setChatWallPaper`); `None` removes it.
-    SetChatWallPaper { peer: PeerId, wall: Option<WallPaper> },
+    /// A chat's own wallpaper (`messages.setChatWallPaper`); `None` removes it. `for_both` sets it
+    /// for the other side of a private chat too (Premium).
+    SetChatWallPaper { peer: PeerId, wall: Option<WallPaper>, for_both: bool },
+    /// A picture from disk as a chat's own wallpaper: `account.uploadWallPaper`, then
+    /// `messages.setChatWallPaper`; answered with `Ev::ChatWallPaper`.
+    UploadChatWallPaper { peer: PeerId, path: PathBuf, for_both: bool },
     /// A private chat's theme (`messages.setChatTheme`); `None` removes it.
     SetChatTheme { peer: PeerId, theme: Option<ThemeKey> },
     /// What the local cache takes by type; answered with `Ev::CacheUsage`.
@@ -928,6 +932,10 @@ pub enum Ev {
     ChatWallPaper { peer: PeerId, wall: Option<WallPaper> },
     /// A chat's theme; one known only by its key is looked up in `Ev::ChatThemes`.
     ChatTheme { peer: PeerId, theme: Option<ChatTheme> },
+    /// `updatePeerWallpaper`: the chat's wallpaper changed and is asked again.
+    ChatWallPaperChanged(PeerId),
+    /// A channel we may restyle: its boost level and the levels a gallery and a custom wallpaper need.
+    WallPaperAccess { peer: PeerId, level: i32, need: i32, need_custom: i32 },
     Password(PasswordState),
     /// The current password was right; the recovery email it is bound to.
     PasswordChecked { email: String },
@@ -1427,7 +1435,7 @@ impl Worker {
             cmd @ (Cmd::SetMuted { .. } | Cmd::SetArchived { .. } | Cmd::SetPinned { .. } | Cmd::ReorderPinned { .. } | Cmd::MarkRead(..) | Cmd::MarkUnread(..) | Cmd::SaveDraft { .. } | Cmd::Join(..)) => self.dialogs_cmd(cmd).await,
             cmd @ (Cmd::Reschedule { .. } | Cmd::SendScheduledNow { .. } | Cmd::DeleteScheduled { .. }) => self.scheduled_cmd(cmd).await,
             cmd @ (Cmd::LoadDefaultTtl | Cmd::SetDefaultTtl(_) | Cmd::SetHistoryTtl { .. }) => self.autodelete_cmd(cmd).await,
-            cmd @ (Cmd::LoadWallPapers | Cmd::LoadChatThemes | Cmd::LoadChatWallPaper(_) | Cmd::DownloadWallPaper(_) | Cmd::SetChatWallPaper { .. } | Cmd::SetChatTheme { .. }) => self.wallpapers_cmd(cmd).await,
+            cmd @ (Cmd::LoadWallPapers | Cmd::LoadChatThemes | Cmd::LoadChatWallPaper(_) | Cmd::DownloadWallPaper(_) | Cmd::SetChatWallPaper { .. } | Cmd::UploadChatWallPaper { .. } | Cmd::SetChatTheme { .. }) => self.wallpapers_cmd(cmd).await,
             cmd @ (Cmd::LoadAccountTtl | Cmd::SetAccountTtl(_)) => self.self_destruct_cmd(cmd).await,
             cmd @ (Cmd::LoadCountries(_) | Cmd::SendChangePhoneCode(_) | Cmd::ChangePhone { .. } | Cmd::DeleteAccount { .. }) => self.account_actions_cmd(cmd).await,
             cmd @ Cmd::SendDice { .. } => self.dice_cmd(cmd).await,

@@ -1,11 +1,14 @@
 //! Demo backgrounds and chat themes: a gallery of fills, made-up patterns and one generated
-//! "photo"; Olena's chat has its own wallpaper, Andriy's an emoji theme, Maria's a gift theme.
-//! Setting a chat's wallpaper or theme changes this run's state.
+//! "photo"; Andriy's chat has an emoji theme (its colours tint the bubbles), Maria's a gift theme,
+//! and "Tech News" a wallpaper set by boosts: we run it at level 2, enough for the gallery but not for
+//! a picture from a file. Setting a chat's wallpaper or theme changes this run's state; one set "for
+//! both" comes back as the server's `updatePeerWallpaper` would.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use eframe::egui::ColorImage;
+use grammers_client::session::types::PeerId;
 
 use crate::app::App;
 use crate::backend::{ChatTheme, Cmd, Ev, ImgKey, ThemeKey, WallPaper, white_mask};
@@ -14,6 +17,9 @@ use crate::wallpaper;
 /// Document ids of the made-up files: patterns, then the photo.
 const PATTERN: i64 = 901;
 const PHOTO: i64 = 905;
+/// The channel we run, and the levels its wallpapers need here.
+const NEWS: i64 = 4;
+const NEWS_ACCESS: (i32, i32, i32) = (2, 1, 3);
 
 fn fill(id: i64, colors: &[u32], rotation: i32) -> WallPaper {
     WallPaper { id, colors: colors.to_vec(), rotation, ..Default::default() }
@@ -56,6 +62,7 @@ fn themes() -> Vec<ChatTheme> {
             light: Some(fill(100 + i as i64, light, 30)),
             dark: Some(fill(200 + i as i64, dark, 30)),
             accent: (*accent, *accent),
+            bubble: (light[1], dark[1]),
         })
         .collect();
     list.push(ChatTheme {
@@ -74,7 +81,10 @@ thread_local! {
     static LOOKS: RefCell<HashMap<i64, (Option<WallPaper>, Option<ChatTheme>)>> = RefCell::new(HashMap::from([
         (5, (None, Some(ChatTheme::named(ThemeKey::Emoticon("🌸".into()))))),
         (8, (None, themes().pop())),
+        (NEWS, (Some(pattern(13, &[0xfec496, 0xdd6cb9, 0x962fbf, 0x4f5bd5], -55)), None)),
     ]));
+    /// Pictures "uploaded" in this run get document ids from here.
+    static UPLOADED: RefCell<i64> = const { RefCell::new(950) };
 }
 
 /// A soft made-up landscape: sky, sun and hills.
@@ -105,6 +115,15 @@ fn pattern_thumb() -> Option<ColorImage> {
     Some(white_mask(ColorImage::from_rgba_unmultiplied([w as usize, 256], &rgba)))
 }
 
+/// A chat's own wallpaper; one for both sides arrives as the server's update, asking the chat again.
+fn set_wall(app: &mut App, peer: PeerId, wall: Option<WallPaper>, for_both: bool) {
+    LOOKS.with_borrow_mut(|l| l.entry(peer.bare_id_unchecked()).or_default().0 = wall.clone());
+    match for_both {
+        true => app.push_event(Ev::ChatWallPaperChanged(peer)),
+        false => app.push_event(Ev::ChatWallPaper { peer, wall }),
+    }
+}
+
 pub fn handle(app: &mut App, cmd: Cmd) {
     match cmd {
         Cmd::LoadWallPapers => {
@@ -116,6 +135,10 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         }
         Cmd::LoadChatThemes => app.push_event(Ev::ChatThemes(themes())),
         Cmd::LoadChatWallPaper(peer) => {
+            if peer.bare_id_unchecked() == NEWS {
+                let (level, need, need_custom) = NEWS_ACCESS;
+                app.push_event(Ev::WallPaperAccess { peer, level, need, need_custom });
+            }
             let (wall, theme) = LOOKS.with_borrow(|l| l.get(&peer.bare_id_unchecked()).cloned()).unwrap_or_default();
             app.push_event(Ev::ChatWallPaper { peer, wall });
             app.push_event(Ev::ChatTheme { peer, theme });
@@ -133,9 +156,20 @@ pub fn handle(app: &mut App, cmd: Cmd) {
                 false => app.push_event(Ev::Error(crate::i18n::l!("Не вдалося записати демо-фон", "Couldn't write the demo background").into())),
             }
         }
-        Cmd::SetChatWallPaper { peer, wall } => {
-            LOOKS.with_borrow_mut(|l| l.entry(peer.bare_id_unchecked()).or_default().0 = wall.clone());
-            app.push_event(Ev::ChatWallPaper { peer, wall });
+        Cmd::SetChatWallPaper { peer, wall, for_both } => set_wall(app, peer, wall, for_both),
+        Cmd::UploadChatWallPaper { peer, path, for_both } => {
+            let doc = UPLOADED.with_borrow_mut(|n| {
+                *n += 1;
+                *n
+            });
+            // A private copy, as the real upload's temporary JPEG.
+            let copy = crate::platform::temp_file(&format!("w{doc}.jpg"));
+            let saved = image::open(&path).map(|i| i.to_rgb8()).and_then(|i| i.save_with_format(&copy, image::ImageFormat::Jpeg));
+            if saved.is_err() {
+                return app.push_event(Ev::Error(crate::i18n::l!("Не вдалося відкрити зображення", "Could not open the image").into()));
+            }
+            app.push_event(Ev::WallPaperFile { doc, path: copy });
+            set_wall(app, peer, Some(WallPaper { id: doc, doc, ext: "jpg".into(), ..Default::default() }), for_both);
         }
         Cmd::SetChatTheme { peer, theme } => {
             let theme = theme.map(|k| themes().into_iter().find(|t| t.key.as_ref() == Some(&k)).unwrap_or_else(|| ChatTheme::named(k)));

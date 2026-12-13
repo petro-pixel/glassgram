@@ -1,6 +1,8 @@
 //! Chat backgrounds and themes, as in Telegram Desktop: Settings → Chat Settings → "Chat background"
 //! (the server's gallery, a picture from a file, or our live background), a chat's own wallpaper and
-//! theme from its full info, and "Wallpaper and theme" in a private chat's info to set them.
+//! theme from its full info, and "Wallpaper and theme" in a private chat's info to set them (from the
+//! gallery or a file, for both sides with Premium). Admins of channels restyled by boosts get the same
+//! box once the level allows. A theme's colours tint the chat's bubbles through `glass::chat_accent`.
 //! The background is content: drawn under the messages with no glass, the glass chrome stays on top.
 
 use std::sync::Arc;
@@ -79,8 +81,12 @@ pub(super) struct Wallpapers {
     pub(super) picker: Option<Option<PeerId>>,
     /// A gallery wallpaper chosen as the global background, waiting for its file.
     pending: Option<WallPaper>,
-    /// Pictures picked from a file, already copied to the data folder.
-    picked: Option<(Sender<PathBuf>, Receiver<PathBuf>)>,
+    /// Pictures picked from a file, for the global background (copied to the data folder) or a chat.
+    picked: Option<(Sender<(Option<PeerId>, PathBuf)>, Receiver<(Option<PeerId>, PathBuf)>)>,
+    /// "Also for them" in a private chat's box (Premium).
+    for_both: bool,
+    /// Channels we may restyle: (boost level, level for the gallery, level for a custom picture).
+    access: HashMap<PeerId, (i32, i32, i32)>,
 }
 
 /// UV of a texture cropped to fill `size` (centred).
@@ -202,6 +208,11 @@ impl App {
                     self.ask_themes();
                 }
             }
+            // Only chats already looked at are asked again; the rest ask when opened.
+            Ev::ChatWallPaperChanged(peer) if w.asked.contains(&peer) => self.send(Cmd::LoadChatWallPaper(peer)),
+            Ev::WallPaperAccess { peer, level, need, need_custom } => {
+                w.access.insert(peer, (level, need, need_custom));
+            }
             _ => {}
         }
     }
@@ -254,11 +265,19 @@ impl App {
         self.settings.wallpaper.clone()
     }
 
+    /// The open chat's theme colours for its bubbles, as the current light or dark look has them.
+    fn set_bubble_tones(&self, peer: Option<PeerId>) {
+        let theme = peer.and_then(|p| self.wallpapers.chats.get(&p)).and_then(|l| l.theme.as_ref()).map(|t| self.wallpapers.full_theme(t));
+        let (accent, bubble) = theme.map_or((0, 0), |t| if glass::is_light() { (t.accent.0, t.bubble.0) } else { (t.accent.1, t.bubble.1) });
+        glass::set_chat_theme((accent != 0).then_some(accent), (bubble != 0).then_some(bubble));
+    }
+
     /// The background under a chat (or the empty chat area): content, below everything else in it.
     pub(super) fn wallpaper_bg(&mut self, ui: &mut Ui, peer: Option<PeerId>, rect: Rect) {
         let now = ui.input(|i| i.time);
         self.wallpapers.poll(&self.ctx, now);
         let spec = self.chat_wall_spec(peer);
+        self.set_bubble_tones(peer);
         if spec == WallSpec::Live {
             return;
         }
@@ -383,10 +402,7 @@ impl App {
     /// Settings → Chat Settings → "Chat background": the current one and where to choose another.
     pub(super) fn background_section(&mut self, ui: &mut Ui) {
         section_title(ui, l!("Фон чату", "Chat background"));
-        let take: Vec<PathBuf> = self.wallpapers.picked.as_ref().map(|(_, rx)| rx.try_iter().collect()).unwrap_or_default();
-        if let Some(path) = take.into_iter().last() {
-            self.settings.wallpaper = WallSpec::Image { path };
-        }
+        self.take_wall_picks();
         let spec = self.settings.wallpaper.clone();
         ui.horizontal(|ui| {
             ui.add_space(12.0);
@@ -403,7 +419,7 @@ impl App {
                     self.open_wallpapers(None);
                 }
                 if row(ui, "wall-file", l!("Обрати з файлу", "Choose from file")) {
-                    self.pick_wallpaper_file();
+                    self.pick_wallpaper_file(None);
                 }
                 if spec != WallSpec::Live && row(ui, "wall-live", l!("Живий фон Glassgram", "Glassgram live background")) {
                     self.settings.wallpaper = WallSpec::Live;
@@ -426,8 +442,24 @@ impl App {
         }
     }
 
-    /// A picture from disk, copied into the data folder so it outlives the original.
-    fn pick_wallpaper_file(&mut self) {
+    /// Pictures picked meanwhile: the global background takes its copy, a chat's goes to the server.
+    fn take_wall_picks(&mut self) {
+        let take: Vec<_> = self.wallpapers.picked.as_ref().map(|(_, rx)| rx.try_iter().collect()).unwrap_or_default();
+        for (peer, path) in take {
+            match peer {
+                None => self.settings.wallpaper = WallSpec::Image { path },
+                Some(peer) => {
+                    let for_both = self.wallpapers.for_both && self.profile.premium;
+                    self.send(Cmd::UploadChatWallPaper { peer, path, for_both });
+                    self.toast = Some((l!("Завантажуємо фон…", "Uploading the wallpaper…").into(), 0.0, false));
+                }
+            }
+        }
+    }
+
+    /// A picture from disk: for the global background copied into the data folder so it outlives
+    /// the original; for a chat (`peer`) uploaded as is.
+    fn pick_wallpaper_file(&mut self, peer: Option<PeerId>) {
         let tx = self.wallpapers.picked.get_or_insert_with(channel).0.clone();
         let ctx = self.ctx.clone();
         let title = l!("Фон чату", "Chat background");
@@ -436,6 +468,10 @@ impl App {
             let Ok(bytes) = std::fs::read(&file) else { return };
             if image::load_from_memory(&bytes).is_err() {
                 return;
+            }
+            if peer.is_some() {
+                let _ = tx.send((peer, file));
+                return ctx.request_repaint();
             }
             let dir = backend::data_dir().join("wallpapers");
             let _ = std::fs::create_dir_all(&dir);
@@ -449,13 +485,18 @@ impl App {
             let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default();
             let path = dir.join(format!("custom-{stamp}.{ext}"));
             if std::fs::write(&path, &bytes).is_ok() {
-                let _ = tx.send(path);
+                let _ = tx.send((None, path));
                 ctx.request_repaint();
             }
         });
     }
 
-    /// The info row of a private chat: its theme and wallpaper, opening the box.
+    /// Whether a chat's info offers "Chat wallpaper and theme": private chats, and channels we may restyle.
+    pub(super) fn wallpaper_row(&self, chat: &ChatInfo) -> bool {
+        chat.kind == ChatKind::User || self.wallpapers.access.contains_key(&chat.id)
+    }
+
+    /// The info row of a chat we may restyle: its theme and wallpaper, opening the box.
     pub(super) fn wallpaper_label(&self, peer: PeerId) -> String {
         let look = self.wallpapers.chats.get(&peer);
         let theme = look.and_then(|l| l.theme.as_ref()).map(|t| self.wallpapers.full_theme(t).title);
@@ -471,6 +512,7 @@ impl App {
     /// The gallery box: themes (for a chat) and wallpapers.
     pub(super) fn wallpaper_picker_view(&mut self, ui: &mut Ui) {
         let Some(peer) = self.wallpapers.picker else { return };
+        self.take_wall_picks();
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
         ui.interact(screen, ui.scope_id().with("wall-picker-bg"), Sense::CLICK);
@@ -481,82 +523,28 @@ impl App {
         ui.painter().text(pos2(inner.left() + 4.0, inner.top() + 12.0), Align2::LEFT_CENTER, title, FontId::proportional(17.0), ink());
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));
         let mut done = glass::icon_button(ui, close, "wall-close", Icon::Close, false, true).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
-        let footer = if peer.is_none() { 44.0 } else { 0.0 };
+        let rights = self.wall_rights(peer);
+        let footer = if peer.is_none() || rights.set { 44.0 } else { 0.0 };
         let body = Rect::from_min_max(pos2(inner.left(), inner.top() + 40.0), pos2(inner.right(), inner.bottom() - footer));
         let mut child = ui.new_child(UiBuilder::new().max_rect(body));
         child.set_clip_rect(body);
-        let private = peer.is_some_and(|p| self.chats.iter().any(|c| c.id == p && c.kind == ChatKind::User));
-        let mut chose_wall: Option<Option<WallPaper>> = None;
-        let mut chose_theme: Option<Option<ThemeKey>> = None;
-        let mut live = false;
+        let mut pick = Picked::default();
         egui::ScrollArea::vertical().id_salt("wall-picker").auto_shrink(false).show(&mut child, |ui| {
-            egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 4, top: 0, bottom: 8 }).show(ui, |ui| {
-            if let Some(peer) = peer.filter(|_| private) {
-                section_title(ui, l!("Тема", "Theme"));
-                let current = self.wallpapers.chats.get(&peer).and_then(|l| l.theme.as_ref()).and_then(|t| t.key.clone());
-                let themes = self.wallpapers.themes.clone();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    if self.word_tile(ui, THEME_TILE, l!("Без теми", "No theme"), current.is_none(), false) {
-                        chose_theme = Some(None);
-                    }
-                    for t in themes.iter().flatten() {
-                        if self.theme_tile(ui, t, t.key == current) {
-                            chose_theme = Some(t.key.clone());
-                        }
-                    }
-                    if themes.is_none() {
-                        ui.add(egui::Spinner::new().color(ink()));
-                    }
-                });
-                ui.add_space(6.0);
-            }
-            section_title(ui, l!("Фони", "Wallpapers"));
-            let own = peer.and_then(|p| self.wallpapers.chats.get(&p)).and_then(|l| l.wall.as_ref()).map(|w| w.id);
-            let global = self.settings.wallpaper.clone();
-            let list = self.wallpapers.list.clone();
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                match peer {
-                    None if self.word_tile(ui, TILE, "", global == WallSpec::Live, true) => live = true,
-                    Some(_) if private && self.word_tile(ui, TILE, l!("Як усюди", "Same as everywhere"), own.is_none(), false) => chose_wall = Some(None),
-                    _ => {}
-                }
-                for w in list.iter().flatten() {
-                    let selected = match peer {
-                        Some(_) => own == Some(w.id),
-                        None => match &self.wallpapers.pending {
-                            Some(p) => p.id == w.id,
-                            None if w.doc == 0 => w.spec(None) == global,
-                            None => self.wallpapers.files.get(&w.doc).is_some_and(|p| w.spec(Some(p.clone())) == global),
-                        },
-                    };
-                    if self.wall_tile(ui, w, selected, w.id) && (peer.is_none() || private) {
-                        chose_wall = Some(Some(w.clone()));
-                    }
-                }
-                if list.is_none() {
-                    ui.add(egui::Spinner::new().color(ink()));
-                }
-            });
-            if peer.is_some() && !private {
-                hint_text(ui, l!("Свій фон і тему можна задати лише в особистому чаті.", "A chat's own wallpaper and theme can be set only in a private chat."));
-            }
-            });
+            egui::Frame::NONE.inner_margin(egui::Margin { left: 8, right: 4, top: 0, bottom: 8 }).show(ui, |ui| self.picker_body(ui, peer, &rights, &mut pick));
         });
-        if peer.is_none() {
+        if footer > 0.0 {
             let b = Rect::from_min_size(pos2(inner.left(), inner.bottom() - 34.0), vec2(inner.width(), 34.0));
-            if glass::button(ui, b, "wall-from-file", l!("Обрати з файлу", "Choose from file"), false, true).clicked() {
-                self.pick_wallpaper_file();
+            if glass::button(ui, b, "wall-from-file", l!("Обрати з файлу", "Choose from file"), false, peer.is_none() || rights.file).clicked() {
+                self.pick_wallpaper_file(peer);
                 done = true;
             }
         }
-        if live {
+        if pick.live {
             self.wallpapers.pending = None;
             self.settings.wallpaper = WallSpec::Live;
             self.settings.save();
         }
-        match (peer, chose_wall) {
+        match (peer, pick.wall) {
             (None, Some(Some(w))) => {
                 let spec = self.wall_spec(&w);
                 if w.doc != 0 && !self.wallpapers.files.contains_key(&w.doc) {
@@ -568,16 +556,138 @@ impl App {
                     self.settings.save();
                 }
             }
-            (Some(peer), Some(wall)) => self.send(Cmd::SetChatWallPaper { peer, wall }),
+            (Some(peer), Some(wall)) => {
+                let for_both = rights.private && self.wallpapers.for_both && self.profile.premium;
+                self.send(Cmd::SetChatWallPaper { peer, wall, for_both });
+            }
             _ => {}
         }
-        if let (Some(peer), Some(theme)) = (peer, chose_theme) {
+        if let (Some(peer), Some(theme)) = (peer, pick.theme) {
             self.send(Cmd::SetChatTheme { peer, theme });
+        }
+        if let (Some(peer), true) = (peer, pick.boost) {
+            let title = self.chats.iter().find(|c| c.id == peer).map(|c| c.title.clone()).unwrap_or_default();
+            self.open_boosts(peer, title, !rights.group, true);
+            done = true;
         }
         if done {
             self.wallpapers.picker = None;
         }
     }
+
+    /// What we may set in the box: a private chat everything, a channel what its boost level allows.
+    fn wall_rights(&self, peer: Option<PeerId>) -> WallRights {
+        let chat = peer.and_then(|p| self.chats.iter().find(|c| c.id == p));
+        let private = chat.is_some_and(|c| c.kind == ChatKind::User);
+        let group = chat.is_some_and(|c| c.kind == ChatKind::Group);
+        let access = peer.and_then(|p| self.wallpapers.access.get(&p).copied());
+        let (set, file) = access.map_or((private, private), |(level, need, custom)| (level >= need, level >= custom));
+        WallRights { private, group, set, file, access, name: chat.map(|c| c.title.clone()).unwrap_or_default() }
+    }
+
+    /// The box's scrolling part: themes, "for both", the wallpapers and what a channel lacks.
+    fn picker_body(&mut self, ui: &mut Ui, peer: Option<PeerId>, rights: &WallRights, pick: &mut Picked) {
+        if let Some(peer) = peer.filter(|_| rights.set) {
+            section_title(ui, l!("Тема", "Theme"));
+            let current = self.wallpapers.chats.get(&peer).and_then(|l| l.theme.as_ref()).and_then(|t| t.key.clone());
+            let themes = self.wallpapers.themes.clone();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                if self.word_tile(ui, THEME_TILE, l!("Без теми", "No theme"), current.is_none(), false) {
+                    pick.theme = Some(None);
+                }
+                for t in themes.iter().flatten() {
+                    if self.theme_tile(ui, t, t.key == current) {
+                        pick.theme = Some(t.key.clone());
+                    }
+                }
+                if themes.is_none() {
+                    ui.add(egui::Spinner::new().color(ink()));
+                }
+            });
+            ui.add_space(6.0);
+        }
+        section_title(ui, l!("Фони", "Wallpapers"));
+        if rights.private {
+            // Telegram Desktop's "Set for me and …": the other side gets it too, a Premium feature.
+            let premium = self.profile.premium;
+            let name = &rights.name;
+            if super::business::toggle_row(ui, &lf!("Також для {name}", "Also for {name}"), self.wallpapers.for_both && premium, true) {
+                match premium {
+                    true => self.wallpapers.for_both = !self.wallpapers.for_both,
+                    false => self.toast = Some((l!("Фон для обох — функція Telegram Premium", "A wallpaper for both is a Telegram Premium feature").into(), 0.0, true)),
+                }
+            }
+            if !premium {
+                hint_text(ui, l!("Без Telegram Premium фон бачите лише ви.", "Without Telegram Premium only you see the wallpaper."));
+            }
+            ui.add_space(4.0);
+        }
+        let own = peer.and_then(|p| self.wallpapers.chats.get(&p)).and_then(|l| l.wall.as_ref()).map(|w| w.id);
+        let global = self.settings.wallpaper.clone();
+        let list = self.wallpapers.list.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            match peer {
+                None if self.word_tile(ui, TILE, "", global == WallSpec::Live, true) => pick.live = true,
+                Some(_) if rights.set && self.word_tile(ui, TILE, l!("Як усюди", "Same as everywhere"), own.is_none(), false) => pick.wall = Some(None),
+                _ => {}
+            }
+            for w in list.iter().flatten() {
+                let selected = match peer {
+                    Some(_) => own == Some(w.id),
+                    None => match &self.wallpapers.pending {
+                        Some(p) => p.id == w.id,
+                        None if w.doc == 0 => w.spec(None) == global,
+                        None => self.wallpapers.files.get(&w.doc).is_some_and(|p| w.spec(Some(p.clone())) == global),
+                    },
+                };
+                if self.wall_tile(ui, w, selected, w.id) && (peer.is_none() || rights.set) {
+                    pick.wall = Some(Some(w.clone()));
+                }
+            }
+            if list.is_none() {
+                ui.add(egui::Spinner::new().color(ink()));
+            }
+        });
+        match rights.access {
+            Some((level, need, _)) if level < need => {
+                hint_text(ui, &lf!("Свій фон відкривається з {need}-го рівня підсилень; зараз рівень {level}.", "An own wallpaper unlocks at boost level {need}; the level is {level} now."));
+                ui.add_space(6.0);
+                pick.boost = super::business::wide_button(ui, "wall-boost", l!("Підсилити", "Boost"), true, true);
+            }
+            Some((_, _, custom)) if !rights.file => {
+                hint_text(ui, &lf!("Фон із файлу відкривається з {custom}-го рівня підсилень.", "A wallpaper from a file unlocks at boost level {custom}."));
+            }
+            Some(_) => {}
+            None if peer.is_some() && !rights.set => {
+                hint_text(ui, l!("Свій фон і тему можна задати лише в особистому чаті.", "A chat's own wallpaper and theme can be set only in a private chat."));
+            }
+            None => {}
+        }
+    }
+}
+
+/// What the box allows for its chat.
+struct WallRights {
+    private: bool,
+    group: bool,
+    /// Gallery wallpapers and themes.
+    set: bool,
+    /// A picture from a file.
+    file: bool,
+    /// A channel's (level, gallery level, custom level).
+    access: Option<(i32, i32, i32)>,
+    name: String,
+}
+
+/// What was clicked in the box this frame.
+#[derive(Default)]
+struct Picked {
+    wall: Option<Option<WallPaper>>,
+    theme: Option<Option<ThemeKey>>,
+    live: bool,
+    boost: bool,
 }
 
 fn hint_text(ui: &mut Ui, text: &str) {

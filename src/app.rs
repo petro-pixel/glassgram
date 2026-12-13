@@ -1200,7 +1200,7 @@ impl App {
             Ev::AccountTtl(days) => self.on_account_ttl(days),
             ev @ (Ev::Countries(_) | Ev::ChangePhoneCode { .. } | Ev::PhoneChanged(_) | Ev::AccountDeleted | Ev::AccountActionFailed(_)) => self.account_actions_event(ev),
             Ev::DefaultTtl(period) => self.on_default_ttl(period),
-            ev @ (Ev::WallPapers(_) | Ev::ChatThemes(_) | Ev::WallPaperFile { .. } | Ev::ChatWallPaper { .. } | Ev::ChatTheme { .. }) => self.wallpapers_event(ev),
+            ev @ (Ev::WallPapers(_) | Ev::ChatThemes(_) | Ev::WallPaperFile { .. } | Ev::ChatWallPaper { .. } | Ev::ChatTheme { .. } | Ev::ChatWallPaperChanged(_) | Ev::WallPaperAccess { .. }) => self.wallpapers_event(ev),
             Ev::HistoryTtl { peer, period } => self.on_history_ttl(peer, period),
             Ev::ContentSettings { enabled, can_change } => self.privacy.sensitive = Some((enabled, can_change)),
             Ev::Password(state) => self.on_password(state),

@@ -13,7 +13,9 @@ use eframe::egui::{
 
 use crate::icons::{self, Icon};
 
+mod chat_tone;
 mod palette;
+pub use chat_tone::*;
 pub use palette::*;
 
 pub const ACCENT: Color32 = Color32::from_rgb(92, 124, 255);

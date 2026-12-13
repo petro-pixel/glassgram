@@ -107,6 +107,8 @@ pub(super) fn raw_event(u: &tl::enums::Update, names: &Names, notifs: &notify::N
         U::AttachMenuBots => Ev::AttachBotsChanged,
         U::SavedRingtones => Ev::RingtonesChanged,
         U::Story(s) => Ev::StoryChanged(PeerId::from(&s.peer)),
+        // Asked again rather than converted here: a picture's document must reach the worker to download.
+        U::PeerWallpaper(w) => Ev::ChatWallPaperChanged(PeerId::from(&w.peer)),
         U::DraftMessage(d) if d.top_msg_id.is_none() => Ev::Draft { peer: PeerId::from(&d.peer), text: draft_text(&Some(d.draft.clone())) },
         _ => return None,
     })

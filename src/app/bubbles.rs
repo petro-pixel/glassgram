@@ -97,11 +97,11 @@ pub(super) fn pick_mark(ui: &Ui, row: Rect, look: Look) {
     }
     let p = ui.painter();
     if look.picked {
-        p.rect_filled(row, 12.0, rgba(ACCENT, 40));
+        p.rect_filled(row, 12.0, rgba(glass::chat_accent(), 40));
     }
     let c = pos2(row.left() + 16.0, row.center().y);
     if look.picked {
-        p.circle_filled(c, 10.0, ACCENT);
+        p.circle_filled(c, 10.0, glass::chat_accent());
         icons::draw(p, Rect::from_center_size(c, vec2(13.0, 13.0)), Icon::Check, Color32::WHITE);
     } else {
         p.circle_stroke(c, 9.5, egui::Stroke::new(1.5, rgba(ink(), 160)));
@@ -198,7 +198,7 @@ pub(super) fn reaction_chips(ui: &mut Ui, id: i32, reactions: &[Reaction], left:
         let rect = Rect::from_min_size(pos2(x, row.top() + 2.0), vec2(w, 28.0));
         let resp = ui.interact(rect, ui.scope_id().with(("react", id, &r.emoji)), Sense::click());
         let alpha = if r.mine { 190 } else if resp.hovered() { 60 } else { 34 };
-        glass::glass(ui.painter(), rect, Glass::tinted(14.0, if r.mine { ACCENT } else { Color32::WHITE }, alpha));
+        glass::glass(ui.painter(), rect, Glass::tinted(14.0, if r.mine { glass::chat_accent() } else { Color32::WHITE }, alpha));
         if let Some(doc) = Reaction::custom_id(&r.emoji) {
             let at = pos2(rect.left() + 9.0 + PICTURE / 2.0, rect.center().y);
             custom_emoji::paint_chip(ui.painter(), doc, Rect::from_center_size(at, egui::Vec2::splat(PICTURE)));
@@ -338,7 +338,7 @@ pub(super) fn media_card(ui: &mut Ui, m: &Msg, rect: Rect, play: PlayView) -> Op
 
     let btn = Rect::from_min_size(rect.min + vec2(0.0, (rect.height() - 44.0) / 2.0), vec2(44.0, 44.0));
     let resp = ui.interact(btn, ui.scope_id().with(("play", m.id)), Sense::click());
-    let tint = if m.out { Color32::WHITE } else { ACCENT };
+    let tint = if m.out { Color32::WHITE } else { glass::chat_accent() };
     glass::glass(&p, btn, Glass::tinted(22.0, tint, if m.out { 70 } else { 180 }));
     if resp.hovered() {
         p.circle_filled(btn.center(), 22.0, glass::veil(20));
@@ -396,7 +396,7 @@ pub(super) fn media_card(ui: &mut Ui, m: &Msg, rect: Rect, play: PlayView) -> Op
     let t = p.text(pos2(x0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, time, FontId::proportional(12.0), dim);
     if m.media_unread {
         // "Not listened yet" dot, as in Telegram.
-        p.circle_filled(pos2(t.right() + 7.0, t.center().y + 0.5), 3.0, if m.out { ink() } else { ACCENT });
+        p.circle_filled(pos2(t.right() + 7.0, t.center().y + 0.5), 3.0, if m.out { ink() } else { glass::chat_accent() });
     }
 
     if audio && play.current {
@@ -466,7 +466,7 @@ pub(super) fn album_bubble(ui: &mut Ui, msgs: &[&Msg], texs: &[Option<&TextureHa
     pick_mark(ui, row, look);
     let x = if first.out { row.right() - 10.0 - size.x } else { row.left() + 10.0 + if look.picking { 30.0 } else { 0.0 } };
     let rect = Rect::from_min_size(pos2(x, row.top() + 3.0), size);
-    let g = if first.out { Glass::tinted(18.0, ACCENT, glass::bubble_out_alpha()) } else { Glass::tinted(18.0, glass::bubble_in().0, glass::bubble_in().1) };
+    let g = if first.out { Glass::tinted(18.0, glass::bubble_out(), glass::bubble_out_alpha()) } else { Glass::tinted(18.0, glass::bubble_in().0, glass::bubble_in().1) };
     glass::glass(&p, rect, g.frosted(1.0));
 
     let mut y = rect.top() + 4.0;
@@ -642,7 +642,7 @@ pub(super) fn bubble(
     let rank_w = rank.as_ref().map_or(0.0, |r| r.size().x + 12.0);
     let sender = (show_sender && (!m.out || m.as_channel) && !m.sender.is_empty())
         .then(|| elided(ui, &m.sender, 13.0, name_color, text_w - rank_w));
-    let (quote_accent, quote_text) = if m.out { (ink(), rgba(ink(), 200)) } else { (ACCENT, ink_dim()) };
+    let (quote_accent, quote_text) = if m.out { (ink(), rgba(ink(), 200)) } else { (glass::chat_accent(), ink_dim()) };
     // In incoming bubbles the quote takes the replied author's colour, as in Telegram.
     let reply = reply.map(|(who, what, color, pattern)| {
         let tones = match color.filter(|_| !m.out) {
@@ -745,7 +745,7 @@ pub(super) fn bubble(
     let x = if m.out { row.right() - 10.0 - size.x } else { row.left() + 10.0 + if look.picking { 30.0 } else { 0.0 } };
     let rect = Rect::from_min_size(pos2(x, row.top() + 3.0), size);
     let g = if m.out {
-        Glass::tinted(18.0, ACCENT, glass::bubble_out_alpha()).frosted(1.0)
+        Glass::tinted(18.0, glass::bubble_out(), glass::bubble_out_alpha()).frosted(1.0)
     } else {
         Glass::tinted(18.0, glass::bubble_in().0, glass::bubble_in().1).frosted(1.0)
     };
@@ -809,7 +809,7 @@ pub(super) fn bubble(
     if let Some((n, sz)) = file {
         let r = Rect::from_min_size(cursor, vec2(block.x, FILE_H));
         let icon = Rect::from_min_size(r.min + vec2(0.0, 3.0), vec2(40.0, 40.0));
-        glass::glass(&p, icon, Glass::tinted(20.0, if m.out { Color32::WHITE } else { ACCENT }, if m.out { 60 } else { 170 }));
+        glass::glass(&p, icon, Glass::tinted(20.0, if m.out { Color32::WHITE } else { glass::chat_accent() }, if m.out { 60 } else { 170 }));
         icons::draw(&p, Rect::from_center_size(icon.center(), vec2(19.0, 19.0)), Icon::File, ink());
         p.galley(r.min + vec2(52.0, 4.0), n, ink());
         p.galley(r.min + vec2(52.0, 25.0), sz, ink());
@@ -1034,7 +1034,7 @@ pub(super) fn round_bubble(ui: &mut Ui, m: &Msg, tex: Option<&TextureHandle>, lo
     glass::glass(p, chip, Glass::tinted(chip.height() / 2.0, glass::chrome(), 120).frosted(1.0));
     p.galley(chip.min + vec2(6.0, 3.0), g, ink());
     if m.media_unread {
-        p.circle_filled(pos2(chip.right() - 9.0, chip.center().y), 3.0, ACCENT);
+        p.circle_filled(pos2(chip.right() - 9.0, chip.center().y), 3.0, glass::chat_accent());
     }
     let meta = p.layout_no_wrap(m.time.clone(), FontId::proportional(11.0), ink());
     let mchip = Rect::from_min_size(pos2(r.right() - meta.size().x - 16.0, r.bottom() - meta.size().y - 6.0), meta.size() + vec2(12.0, 6.0));
@@ -1082,7 +1082,7 @@ pub(super) fn upload_pill(ui: &Ui, u: &Upload, bottom_left: egui::Pos2) -> f32 {
                 c + 10.0 * vec2(a.cos(), a.sin())
             })
             .collect();
-        p.add(egui::Shape::line(pts, egui::Stroke::new(2.5, ACCENT)));
+        p.add(egui::Shape::line(pts, egui::Stroke::new(2.5, glass::chat_accent())));
     }
     let pct = format!("{}%", (frac * 100.0).round() as u32);
     let pg = p.layout_no_wrap(pct, FontId::proportional(12.5), ink_dim());
