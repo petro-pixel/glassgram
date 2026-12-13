@@ -108,6 +108,7 @@ Glassgram у трей; вийти — через меню іконки в тре
 | `src/backend/loader.rs`, `src/backend/convert.rs` | Фонове завантаження зображень із дисковим кешем; об'єкти Telegram → наші типи (тести на записаних відповідях сервера в `convert/tests.rs`) |
 | `src/backend/updates.rs`, `src/backend/upload.rs` | Цикли живих оновлень і QR-входу; надсилання файлів, завантаження, кеш медіа |
 | `src/backend/login.rs`, `src/backend/sessions.rs` | Вхід (код із телефона чи пошти, прив'язка пошти для входу, 2FA, QR) і вихід; активні сеанси |
+| `src/app/games.rs`, `src/backend/games.rs` | Ігри ботів: вікно таблиці рекордів (`messages.getGameHighScores`) і «Поділитися грою» в меню повідомлення |
 | `src/backend/sending.rs`, `src/backend/scheduled.rs`, `src/backend/inline.rs` | Надсилання, редагування, видалення, реакції, голоси; заплановані повідомлення; інлайн-боти й кнопки, ігри ботів |
 | `src/backend/dialogs.rs`, `src/backend/folders.rs`, `src/backend/topics.rs`, `src/backend/comments.rs` | Дії зі списком чатів, папки, теми форумів, коментарі каналів |
 | `src/backend/account.rs`, `src/backend/outbox.rs` | Власний профіль, юзернейм і фото; одна спроба надсилання з черги (текст або файли, що вивантажуються у фоні) |

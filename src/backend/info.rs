@@ -175,6 +175,10 @@ pub struct ChatDetails {
     pub status_cover: Option<super::ProfileCover>,
     /// The price per message (or a channel's direct messages), when we may change it.
     pub paid_price: Option<super::PaidPrice>,
+    /// A bot vouches for this account (`bot_verification`): the badge's custom emoji and what it says.
+    pub verification: Option<(i64, String)>,
+    /// A bot's affiliate program: commission in permille and how many months it lasts.
+    pub referral: Option<(i32, Option<i32>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -439,6 +443,13 @@ impl Downloadable for AvatarVideo {
     }
 }
 
+/// The badge a bot gave and its words.
+fn verification_of(v: &tl::enums::BotVerification) -> (i64, String) {
+    let tl::enums::BotVerification::Verification(v) = v;
+    let tl::enums::TextWithEntities::Entities(t) = &v.description;
+    (v.icon, t.text.clone())
+}
+
 /// A profile photo that is a video: the main video size ("u"), or any.
 fn avatar_video(photo: Option<&tl::enums::Photo>) -> Option<AvatarVideo> {
     let Some(tl::enums::Photo::Photo(p)) = photo else { return None };
@@ -478,6 +489,8 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
             d.blocked = u.blocked;
             d.birthday = u.birthday.as_ref().map(Birthday::from_raw);
             d.gifts = u.stargifts_count.unwrap_or(0);
+            d.verification = u.bot_verification.as_ref().map(verification_of);
+            d.referral = u.starref_program.as_ref().map(|tl::enums::StarRefProgram::Program(p)| (p.commission_permille, p.duration_months));
             d.notify = NotifyState::from_raw(&u.notify_settings);
             d.ttl = u.ttl_period.unwrap_or(0);
             video = avatar_video(u.profile_photo.as_ref());
@@ -553,6 +566,7 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
             }
             if let Some(tl::enums::Chat::Channel(c)) = f.chats.iter().find(|c| c.id() == r.id.bare_id_unchecked()).cloned() {
                 if let tl::enums::ChatFull::ChannelFull(full) = &full {
+                    d.verification = full.bot_verification.as_ref().map(verification_of);
                     d.paid_price = super::paid::price_of(full, &c, &f.chats);
                 }
                 d.cover = super::namecolor::cover_of(c.profile_color.as_ref());

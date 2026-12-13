@@ -511,13 +511,18 @@ impl App {
         let tex = video.or(self.textures.get(&ImgKey::Avatar(chat.id)));
         glass::avatar(p, pos2(r.center().x, r.top() + 46.0), AVATAR_R, &chat.title, chat.id.bot_api_dialog_id_unchecked(), kind_icon(chat.kind), tex);
         // The emoji status follows the name; the pair stays centred.
-        let status_w = if emoji_status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
+        // A bot's verification badge goes after the status, as in Telegram Desktop.
+        let badge = info.details.as_ref().and_then(|d| d.verification.as_ref()).map(|v| v.0);
+        let status_w = if emoji_status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 } + if badge.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
         let name_ink = if on_cover { glass::ON_DARK } else { ink() };
         let name = elided(ui, &chat.title, 17.0, name_ink, w - 24.0 - status_w);
         let at = pos2(r.center().x - (name.size().x + status_w) / 2.0, r.top() + 98.0);
         let end = at + vec2(name.size().x, name.size().y / 2.0);
         p.galley(at, name, name_ink);
-        namecolor::status_after(p, end, emoji_status, namecolor::STATUS_PT);
+        let after = namecolor::status_after(p, end, emoji_status, namecolor::STATUS_PT);
+        if let Some(b) = badge {
+            namecolor::status_after(p, end + vec2(after, 0.0), Some(b), namecolor::STATUS_PT);
+        }
         let d = info.details.as_ref();
         let (sub, color) = match chat.kind {
             ChatKind::User => match chat.presence.text() {
@@ -553,6 +558,18 @@ impl App {
             if info_row(ui, Icon::Info, &d.about, caption).clicked() {
                 todo.push(Do::Copy(d.about.clone()));
             }
+        }
+        if let Some((_, text)) = &d.verification {
+            info_row(ui, Icon::Check, text, l!("Підтвердження", "Verification"));
+        }
+        if let Some((permille, months)) = d.referral {
+            let pct = permille as f32 / 10.0;
+            let dur = match months {
+                Some(m) => lp!(m, ["{n} місяць", "{n} місяці", "{n} місяців"], ["{n} month", "{n} months"]),
+                None => l!("безстроково", "lifetime").to_owned(),
+            };
+            let text = lf!("{pct}% комісії · {dur}", "{pct}% commission · {dur}");
+            info_row(ui, Icon::Star, &text, l!("Партнерська програма", "Affiliate program"));
         }
         if !d.username.is_empty() {
             let (text, caption) = if user && !d.usernames.is_empty() {

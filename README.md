@@ -108,6 +108,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/backend/loader.rs`, `src/backend/convert.rs` | Background image downloads with a disk cache; Telegram objects → our types (tests on recorded server replies in `convert/tests.rs`) |
 | `src/backend/updates.rs`, `src/backend/upload.rs` | Live updates and QR login loops; sending files, downloads, media cache |
 | `src/backend/login.rs`, `src/backend/sessions.rs` | Signing in (phone or email code, binding a login email, 2FA, QR) and out; active sessions |
+| `src/app/games.rs`, `src/backend/games.rs` | Bot games: the high scores box (`messages.getGameHighScores`) and "Share game" in the message menu |
 | `src/backend/sending.rs`, `src/backend/scheduled.rs`, `src/backend/inline.rs` | Sending, editing, deleting, reactions, votes; scheduled messages; inline bots and buttons, bot games |
 | `src/backend/dialogs.rs`, `src/backend/folders.rs`, `src/backend/topics.rs`, `src/backend/comments.rs` | Chat list actions, folders, forum topics, channel comments |
 | `src/backend/account.rs`, `src/backend/outbox.rs` | Own profile, username and photo; one send attempt from the queue (text, or files uploaded in the background) |

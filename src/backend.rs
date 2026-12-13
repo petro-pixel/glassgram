@@ -63,6 +63,8 @@ mod instant_view;
 pub use instant_view::{IvArticle, IvBlock, IvPage, IvText};
 pub use suggest::{BotCmd, CardKind, Mentionable, WebPageInfo};
 mod giveaways;
+mod games;
+pub use games::GameScore;
 mod invoices;
 mod ephemeral;
 mod communities;
@@ -399,6 +401,8 @@ pub enum Cmd {
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
     /// Where a giveaway stands for us (`payments.getGiveawayInfo`); answered with `Ev::GiveawayInfo`.
     GiveawayInfo { peer: PeerId, id: i32 },
+    /// The scoreboard of a game message (`messages.getGameHighScores`); answered with `Ev::GameScores`.
+    GameScores { peer: PeerId, id: i32 },
     /// A listed sticker or saved GIF.
     SendSticker { peer: PeerId, doc: i64, reply_to: Option<ReplyTo>, send_as: Option<PeerId> },
     /// Favourite and recent stickers and the installed sets, for the panel.
@@ -1093,6 +1097,8 @@ pub enum Ev {
     EphemeralGone { peer: PeerId, ids: Vec<i32> },
     /// A giveaway's state for us in words, or the server's error.
     GiveawayInfo { peer: PeerId, id: i32, result: Result<String, String> },
+    /// A game's high scores, best first.
+    GameScores { peer: PeerId, id: i32, result: Result<Vec<GameScore>, String> },
     /// Fact checks by message id, from `messages.getFactCheck`.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
     /// Someone's tag in a group changed, ours or live; `name` finds their messages (they carry no sender id).
@@ -1524,6 +1530,7 @@ impl Worker {
             cmd @ (Cmd::Dictate(_) | Cmd::LoadDictationLangs(_)) => self.dictation_cmd(cmd).await,
             cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
+            cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
             cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
