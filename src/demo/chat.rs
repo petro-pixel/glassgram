@@ -24,7 +24,9 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             app.push_event(Ev::Comments { peer, post: id, discussion: disc, root: 1, msgs, older: false });
         }
         Cmd::LoadTopics(peer) => app.push_event(Ev::Topics { peer, topics: demo_topics() }),
-        Cmd::CreateTopic { .. } | Cmd::EditTopic { .. } => app.push_event(Ev::Notice(l!("У демо-режимі теми не змінюються", "Topics don't change in demo mode").into())),
+        // The server answers an edit with `updateEditForumTopic`, the same as for one made elsewhere.
+        Cmd::EditTopic { peer, id, title, closed } => app.push_event(Ev::TopicEdited { peer, id, title, closed, hidden: None }),
+        Cmd::CreateTopic { .. } => app.push_event(Ev::Notice(l!("У демо-режимі теми не змінюються", "Topics don't change in demo mode").into())),
         Cmd::OpenTopic { peer, topic, before } => {
             let msgs = app
                 .demo_history()

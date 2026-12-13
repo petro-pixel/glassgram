@@ -102,6 +102,7 @@ pub(super) fn raw_event(u: &tl::enums::Update, names: &Names, notifs: &notify::N
         U::NotifySettings(n) => return notify::update_event(n, notifs),
         U::TranscribedAudio(t) => aitext::update_event(t),
         U::TranscribedAudioFile(t) => dictation::update_event(t),
+        U::EditForumTopic(t) => topics::update_event(t),
         U::StoriesStealthMode(s) => stories::stealth_event(&s.stealth_mode),
         U::SavedReactionTags => Ev::SavedTagsChanged,
         U::AttachMenuBots => Ev::AttachBotsChanged,

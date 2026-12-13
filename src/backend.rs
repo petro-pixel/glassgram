@@ -589,6 +589,8 @@ pub enum Cmd {
     Transcribe { peer: PeerId, id: i32 },
     /// Turn a recording into text for the message field; the file is deleted once uploaded.
     Dictate(PathBuf),
+    /// The languages speech is recognised in, for this chat or in general.
+    LoadDictationLangs(Option<PeerId>),
     /// The AI summary of a long post.
     Summarize { peer: PeerId, id: i32 },
     /// Rewrite a draft (markup) with AI; answered with `Ev::AiComposed`.
@@ -857,6 +859,8 @@ pub enum Ev {
     /// Search answer; `kind` and `from` limit in-chat search to one type of message and one member.
     SearchResults { peer: Option<PeerId>, query: String, kind: Option<SharedKind>, from: Option<PeerId>, hits: Vec<SearchHit> },
     Topics { peer: PeerId, topics: Vec<Topic> },
+    /// A topic renamed, closed or hidden elsewhere (`updateEditForumTopic`); `None` fields stay as they are.
+    TopicEdited { peer: PeerId, id: i32, title: Option<String>, closed: Option<bool>, hidden: Option<bool> },
     /// A page of topic history: merged into the chat history (`older` means earlier messages).
     TopicHistory { peer: PeerId, topic: i32, msgs: Vec<Msg>, older: bool },
     /// Comments on post `post`: the discussion group, its root message and the comments themselves.
@@ -1035,6 +1039,8 @@ pub enum Ev {
     Transcribed { peer: PeerId, id: i32, result: Result<Transcript, String> },
     /// A dictation's text by its transcription id; `pending` ones grow through updates.
     Dictated(Result<(i64, Transcript), String>),
+    /// Language codes dictation understands (`messages.getTranscriptionLangs`).
+    DictationLangs { peer: Option<PeerId>, langs: Result<Vec<String>, String> },
     /// A post's AI summary (formatting as spans), or the server's error.
     Summarized { peer: PeerId, id: i32, result: Result<(String, Vec<Span>), String> },
     /// The AI editor's answer for `draft` (markup), or the server's error.
@@ -1477,7 +1483,7 @@ impl Worker {
             }
             Cmd::Translate { peer, id, to } => self.translate(peer, id, to),
             cmd @ (Cmd::Transcribe { .. } | Cmd::Summarize { .. }) => self.aitext_cmd(cmd).await,
-            cmd @ Cmd::Dictate(_) => self.dictation_cmd(cmd).await,
+            cmd @ (Cmd::Dictate(_) | Cmd::LoadDictationLangs(_)) => self.dictation_cmd(cmd).await,
             cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,

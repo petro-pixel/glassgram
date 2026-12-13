@@ -1052,7 +1052,7 @@ impl App {
             ev @ (Ev::Music { .. } | Ev::SavedMusic { .. }) => self.music_event(ev),
             Ev::MediaStream { peer, id, url } => self.on_media_stream(peer, id, url),
             ev @ Ev::Comments { .. } => self.comments_event(ev),
-            ev @ (Ev::Topics { .. } | Ev::TopicHistory { .. }) => self.forum_event(ev),
+            ev @ (Ev::Topics { .. } | Ev::TopicHistory { .. } | Ev::TopicEdited { .. }) => self.forum_event(ev),
             ev @ (Ev::NeedPhone | Ev::NeedCode(..) | Ev::NeedPassword(..) | Ev::Qr(..) | Ev::LoggedIn(..) | Ev::LoggedOut) => self.login_event(ev),
             Ev::ReportStep { peer, ids, step } => self.on_report_step(peer, ids, step),
             Ev::Downloaded(path) => {
@@ -1221,6 +1221,7 @@ impl App {
             Ev::Translated { peer, id, to, result } => self.translated(peer, id, to, result),
             Ev::Transcribed { peer, id, result } => self.on_transcribed(peer, id, result),
             Ev::Dictated(result) => self.on_dictated(result),
+            Ev::DictationLangs { peer, langs } => self.on_dictation_langs(peer, langs),
             Ev::BotPreviews { peer, previews } => self.on_bot_previews(peer, previews),
             Ev::Summarized { peer, id, result } => self.on_summarized(peer, id, result),
             Ev::AiComposed { draft, mode, result } => self.on_ai_composed(draft, mode, result),
