@@ -186,6 +186,46 @@ impl App {
         }
     }
 
+    /// One of our stories is gone: the strip, the open list and the viewer move on.
+    pub(super) fn on_story_deleted(&mut self, peer: PeerId, id: i32) {
+        if let Some(p) = self.stories.peers.iter_mut().find(|p| p.chat.id == peer) {
+            p.ids.retain(|i| *i != id);
+            p.stories.retain(|s| s.id != id);
+        }
+        self.stories.peers.retain(|p| !p.ids.is_empty());
+        let now = self.ctx.input(|i| i.time);
+        let Some(v) = self.stories.view.as_mut().filter(|v| v.peer == peer) else { return };
+        let left = match &mut v.list {
+            Some(l) => {
+                l.stories.retain(|s| s.id != id);
+                l.stories.len()
+            }
+            None => self.stories.peers.iter().find(|p| p.chat.id == peer).map_or(0, |p| p.stories.len()),
+        };
+        if left == 0 {
+            return self.stories.view = None;
+        }
+        if v.index != usize::MAX {
+            v.index = v.index.min(left - 1);
+        }
+        (v.started, v.paused_at) = (now, None);
+        self.stop_story_video();
+    }
+
+    pub(super) fn on_story_edited(&mut self, peer: PeerId, id: i32, caption: &str) {
+        let set = |list: &mut [Story]| {
+            if let Some(s) = list.iter_mut().find(|s| s.id == id) {
+                s.caption = caption.to_owned();
+            }
+        };
+        if let Some(p) = self.stories.peers.iter_mut().find(|p| p.chat.id == peer) {
+            set(&mut p.stories);
+        }
+        if let Some(l) = self.stories.view.as_mut().and_then(|v| v.list.as_mut()) {
+            set(&mut l.stories);
+        }
+    }
+
     pub(super) fn open_stories(&mut self, peer: PeerId) {
         let now = self.ctx.input(|i| i.time);
         self.stop_story_video();
@@ -399,7 +439,7 @@ impl App {
         if glass::icon_button(ui, close, "story-close", Icon::Close, false, true).on_hover_text(l!("Закрити (Esc)", "Close (Esc)")).clicked() {
             step = Some(Step::Close);
         }
-        let boxed = self.stories.stealth_box;
+        let boxed = self.stories.stealth_box || self.story_dialog_open();
         // Keys go to the reply field while it has focus.
         let field = ui.memory(|m| m.focused().is_some());
         ui.input(|i| {
@@ -428,6 +468,8 @@ impl App {
         // Our own stories carry view counts: nothing to hide there.
         if story.as_ref().is_some_and(|s| s.views.is_none()) {
             self.stealth_button(ui, close.translate(vec2(-50.0, 0.0)));
+        } else if let Some(s) = &story {
+            self.story_owner_tools(ui, peer, s, close.translate(vec2(-50.0, 0.0)), now);
         }
 
         // Progress segments and who posted it, on a dark chip for any picture.
@@ -509,7 +551,7 @@ impl App {
     }
 
     /// Pause or go on; a video's sound and frames follow.
-    fn story_pause(&mut self, pause: bool, now: f64, held: bool) {
+    pub(super) fn story_pause(&mut self, pause: bool, now: f64, held: bool) {
         let Some(v) = &mut self.stories.view else { return };
         let sound = v.playing.filter(|(p, id)| self.playback.player.is(*p, sound_key(*id)));
         if pause {

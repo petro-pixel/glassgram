@@ -8,13 +8,16 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use super::info::chip;
 use super::stories::StripPick;
-use crate::backend::{StoryAudience, StoryDraft, is_story_video};
+use super::photoedit::{Edit, Outcome, PhotoEditor};
+use crate::backend::{Story, StoryAudience, StoryDraft, is_story_video, probe_video};
 
 /// Periods offered, in hours; all but a day need Premium.
 const PERIODS: [i32; 4] = [6, 12, 24, 48];
 const PICK_EXTS: [&str; 9] = ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v", "webm", "mkv"];
 /// Longest side of the decoded preview, in pixels.
 const PREVIEW_PX: u32 = 900;
+/// The longest video a story takes, in seconds.
+const MAX_SECS: f64 = 60.0;
 
 #[derive(Default)]
 pub(super) struct StoryPost {
@@ -26,6 +29,16 @@ pub(super) struct StoryPost {
     targets_asked: bool,
     /// When to reload the strip after `updateStory`: they come in bursts.
     reload_at: Option<f64>,
+    /// The caption of one of our stories being changed.
+    edit: Option<CaptionEdit>,
+    /// A story of ours waiting for "Delete?" to be answered.
+    delete: Option<(PeerId, i32)>,
+}
+
+struct CaptionEdit {
+    peer: PeerId,
+    id: i32,
+    text: String,
 }
 
 struct Draft {
@@ -38,6 +51,12 @@ struct Draft {
     target: Option<PeerId>,
     audience: StoryAudience,
     allow: Vec<PeerId>,
+    /// Left out of "Everyone" and "Contacts".
+    deny: Vec<PeerId>,
+    /// The people picker works on `deny` instead of `allow`.
+    pick_deny: bool,
+    /// Albums of the profile it goes to.
+    albums: Vec<i32>,
     screenshots: bool,
     hours: i32,
     pinned: bool,
@@ -48,6 +67,64 @@ struct Draft {
     query: String,
     /// The upload in flight and its share done.
     upload: Option<(u64, f32)>,
+    /// What the photo editor was opened on: the picked file, and the edit made so far.
+    source: PathBuf,
+    edit: Option<Edit>,
+    /// The editor's result, a temporary file of ours.
+    temp: Option<PathBuf>,
+    editor: Option<PhotoEditor>,
+    /// Length of a video, once `ffmpeg` has read it.
+    secs: Option<f64>,
+    probe: Option<mpsc::Receiver<Option<f64>>>,
+}
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        if let Some(f) = self.temp.take() {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+impl Draft {
+    /// The editor's file takes the picked one's place; the preview and the length are read again.
+    fn use_edited(&mut self, ctx: &egui::Context, file: PathBuf, source: PathBuf, edit: Edit) {
+        if let Some(old) = self.temp.replace(file.clone()) {
+            let _ = std::fs::remove_file(old);
+        }
+        (self.source, self.edit) = (source, Some(edit));
+        self.path = file;
+        self.preview = None;
+        if let Some(c) = &mut self.clip {
+            c.stop();
+        }
+        self.clip = None;
+        self.load(ctx);
+    }
+
+    /// Starts decoding the picture, or reading the video's length.
+    fn load(&mut self, ctx: &egui::Context) {
+        self.video = is_story_video(&self.path);
+        let (src, ctx) = (self.path.clone(), ctx.clone());
+        if self.video {
+            let (tx, rx) = mpsc::channel();
+            (self.decoded, self.secs, self.probe) = (None, None, Some(rx));
+            std::thread::spawn(move || {
+                let _ = tx.send(probe_video(&src).map(|p| p.0));
+                ctx.request_repaint();
+            });
+        } else {
+            let (tx, rx) = mpsc::channel();
+            (self.decoded, self.secs, self.probe) = (Some(rx), None, None);
+            std::thread::spawn(move || {
+                if let Ok(img) = image::open(&src) {
+                    let rgba = img.thumbnail(PREVIEW_PX, PREVIEW_PX).to_rgba8();
+                    let _ = tx.send(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()));
+                }
+                ctx.request_repaint();
+            });
+        }
+    }
 }
 
 enum Act {
@@ -55,6 +132,8 @@ enum Act {
     Post,
     Target(Option<PeerId>),
     PremiumOnly,
+    /// Open the photo editor on the picked file.
+    Edit,
 }
 
 impl StoryPost {
@@ -84,29 +163,20 @@ impl App {
 
     /// Opens the box over a picked file (the demo hands one in directly).
     pub fn open_story_post(&mut self, path: PathBuf) {
-        let video = is_story_video(&path);
-        let decoded = (!video).then(|| {
-            let (tx, rx) = mpsc::channel();
-            let (src, ctx) = (path.clone(), self.ctx.clone());
-            std::thread::spawn(move || {
-                if let Ok(img) = image::open(&src) {
-                    let rgba = img.thumbnail(PREVIEW_PX, PREVIEW_PX).to_rgba8();
-                    let _ = tx.send(egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()));
-                }
-                ctx.request_repaint();
-            });
-            rx
-        });
-        self.story_post.draft = Some(Draft {
+        let mut d = Draft {
+            source: path.clone(),
             path,
-            video,
+            video: false,
             preview: None,
-            decoded,
+            decoded: None,
             clip: None,
             caption: String::new(),
             target: None,
             audience: StoryAudience::Everyone,
             allow: Vec::new(),
+            deny: Vec::new(),
+            pick_deny: false,
+            albums: Vec::new(),
             screenshots: true,
             hours: 24,
             pinned: true,
@@ -114,12 +184,22 @@ impl App {
             picking: false,
             query: String::new(),
             upload: None,
-        });
+            edit: None,
+            temp: None,
+            editor: None,
+            secs: None,
+            probe: None,
+        };
+        d.load(&self.ctx);
+        self.story_post.draft = Some(d);
         if !self.story_post.targets_asked {
             self.story_post.targets_asked = true;
             self.send(Cmd::LoadStoryTargets);
         }
         self.send(Cmd::CanPostStory(None));
+        if let Some(me) = self.profile.id {
+            self.send(Cmd::LoadStoryAlbums(me));
+        }
     }
 
     pub(super) fn story_post_event(&mut self, ev: Ev) {
@@ -146,6 +226,15 @@ impl App {
                 }
                 self.send(Cmd::LoadStories);
                 self.open_profile_stories(owner);
+            }
+            Ev::StoryDeleted { peer, id } => {
+                self.toast = Some((l!("Історію видалено", "Story deleted").into(), 0.0, false));
+                self.on_story_deleted(peer, id);
+                self.profile_story_forget(peer, id);
+            }
+            Ev::StoryEdited { peer, id, caption } => {
+                self.on_story_edited(peer, id, &caption);
+                self.profile_story_recaption(peer, id, &caption);
             }
             Ev::StoryPostFailed(e) => {
                 if let Some(d) = &mut self.story_post.draft {
@@ -201,6 +290,72 @@ impl App {
         }
     }
 
+    /// A box over the viewer is open: the story holds still and the keys are the box's.
+    pub(super) fn story_dialog_open(&self) -> bool {
+        self.story_post.edit.is_some() || self.story_post.delete.is_some()
+    }
+
+    /// Edit and delete for our own story, left of the close button in the viewer.
+    pub(super) fn story_owner_tools(&mut self, ui: &mut Ui, peer: PeerId, story: &Story, at: Rect, now: f64) {
+        if self.story_dialog_open() {
+            return;
+        }
+        let edit = glass::icon_button(ui, at, ("story-edit", story.id), Icon::Pencil, false, true).on_hover_text(l!("Змінити підпис", "Edit caption"));
+        let del = glass::icon_button(ui, at.translate(vec2(-50.0, 0.0)), ("story-delete", story.id), Icon::Trash, false, true).on_hover_text(l!("Видалити історію", "Delete story"));
+        if edit.clicked() {
+            self.story_post.edit = Some(CaptionEdit { peer, id: story.id, text: story.caption.clone() });
+        } else if del.clicked() {
+            self.story_post.delete = Some((peer, story.id));
+        } else {
+            return;
+        }
+        self.story_pause(true, now, false);
+    }
+
+    /// The caption editor and the delete question over the viewer.
+    fn story_dialogs(&mut self, ui: &mut Ui, now: f64) {
+        if !self.story_dialog_open() {
+            return;
+        }
+        let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        let mut done = esc;
+        if let Some(mut e) = self.story_post.edit.take() {
+            let inner = super::polls::modal(ui, "story-caption", 460.0, 230.0);
+            ui.painter().text(inner.left_top(), Align2::LEFT_TOP, l!("Підпис до історії", "Story caption"), FontId::proportional(17.0), ink());
+            let field = Rect::from_min_max(pos2(inner.left(), inner.top() + 36.0), pos2(inner.right(), inner.bottom() - 48.0));
+            let mods = self.send_mods();
+            let (_, submit, _) = glass::rich_area(ui, field, &mut e.text, l!("Додати підпис…", "Add a caption…"), mods, &[]);
+            let row = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 36.0), inner.max);
+            let half = (row.width() - 8.0) / 2.0;
+            let cancel = glass::button(ui, Rect::from_min_size(row.min, vec2(half, row.height())), "story-caption-cancel", l!("Скасувати", "Cancel"), false, true).clicked();
+            let save = glass::button(ui, Rect::from_min_size(pos2(row.right() - half, row.top()), vec2(half, row.height())), "story-caption-save", l!("Зберегти", "Save"), true, true).clicked() || submit;
+            if save {
+                let text = e.text.clone();
+                self.send(Cmd::EditStory { peer: e.peer, id: e.id, caption: text });
+            }
+            done = cancel || save || esc;
+            if !done {
+                self.story_post.edit = Some(e);
+            }
+        } else if let Some((peer, id)) = self.story_post.delete {
+            let inner = super::polls::modal(ui, "story-delete", 400.0, 170.0);
+            ui.painter().text(inner.left_top(), Align2::LEFT_TOP, l!("Видалити історію?", "Delete this story?"), FontId::proportional(17.0), ink());
+            ui.painter().text(inner.left_top() + vec2(0.0, 34.0), Align2::LEFT_TOP, l!("Її не можна буде повернути.", "This can't be undone."), FontId::proportional(13.5), ink_dim());
+            let row = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 36.0), inner.max);
+            let half = (row.width() - 8.0) / 2.0;
+            let cancel = glass::button(ui, Rect::from_min_size(row.min, vec2(half, row.height())), "story-delete-cancel", l!("Скасувати", "Cancel"), false, true).clicked();
+            let yes = glass::button(ui, Rect::from_min_size(pos2(row.right() - half, row.top()), vec2(half, row.height())), "story-delete-yes", l!("Видалити", "Delete"), true, true).clicked();
+            if yes {
+                self.send(Cmd::DeleteStory { peer, id });
+            }
+            done = cancel || yes || esc;
+        }
+        if done {
+            (self.story_post.edit, self.story_post.delete) = (None, None);
+            self.story_pause(false, now, false);
+        }
+    }
+
     /// The picked file, the delayed strip reload and the box itself; called every frame.
     pub(super) fn story_post_view(&mut self, ui: &mut Ui) {
         let now = ui.input(|i| i.time);
@@ -213,16 +368,48 @@ impl App {
             self.open_story_post(path);
         }
         // Out of `self` while drawn: answers that come inside `send` (the demo) find no box.
+        self.story_dialogs(ui, now);
         let Some(mut d) = self.story_post.draft.take() else { return };
+        if let Some(ed) = &mut d.editor {
+            let source = ed.source().to_path_buf();
+            match ed.view(ui) {
+                Some(Outcome::Done { file, edit }) => {
+                    d.editor = None;
+                    d.use_edited(ui.ctx(), file, source, edit);
+                }
+                Some(Outcome::Cancel) => d.editor = None,
+                Some(Outcome::Failed(e)) => {
+                    d.editor = None;
+                    self.toast = Some((lf!("Не вдалося змінити файл: {e}", "Could not edit the file: {e}"), 0.0, true));
+                }
+                None => {}
+            }
+            self.story_post.draft = Some(d);
+            return;
+        }
         let act = self.story_post_box(ui, &mut d, now);
         self.story_post.draft = Some(d);
         match act {
-            Some(Act::Close) => self.story_post.draft = None,
+            Some(Act::Close) => {
+                if let Some((up, _)) = self.story_post.draft.as_ref().and_then(|d| d.upload) {
+                    self.send(Cmd::CancelStoryUpload(up));
+                }
+                self.story_post.draft = None;
+            }
+            Some(Act::Edit) => {
+                if let Some(d) = &mut self.story_post.draft {
+                    d.editor = Some(PhotoEditor::open(ui.ctx(), d.path.clone(), d.source.clone(), d.edit.clone()));
+                }
+            }
             Some(Act::Target(t)) => {
                 if let Some(d) = &mut self.story_post.draft {
                     (d.target, d.quota) = (t, None);
+                    d.albums.clear();
                 }
                 self.send(Cmd::CanPostStory(t));
+                if let Some(owner) = t.or(self.profile.id) {
+                    self.send(Cmd::LoadStoryAlbums(owner));
+                }
             }
             Some(Act::PremiumOnly) => self.toast = Some((l!("Інші терміни — з Telegram Premium", "Other durations need Telegram Premium").into(), 0.0, true)),
             Some(Act::Post) => {
@@ -235,6 +422,8 @@ impl App {
                     caption: d.caption.clone(),
                     audience: d.audience,
                     allow: d.allow.clone(),
+                    deny: d.deny.clone(),
+                    albums: d.albums.clone(),
                     noforwards: !d.screenshots,
                     period: d.hours * 3600,
                     pinned: d.pinned,
@@ -251,6 +440,10 @@ impl App {
             d.preview = Some(ui.ctx().load_texture("story-post-preview", img, TextureOptions::LINEAR));
             d.decoded = None;
         }
+        if let Some(secs) = d.probe.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            d.secs = secs;
+            d.probe = None;
+        }
         let mut act = None;
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
@@ -258,7 +451,11 @@ impl App {
         let rect = Rect::from_center_size(screen.center(), vec2(screen.width().min(720.0) - 20.0, (screen.height() - 60.0).min(620.0)));
         glass::glass(ui.painter(), rect, Glass::panel(26.0).with_shadow());
         let inner = rect.shrink(18.0);
-        let title = if d.picking { l!("Вибрані контакти", "Selected contacts") } else { l!("Нова історія", "New story") };
+        let title = match (d.picking, d.pick_deny) {
+            (true, true) => l!("Приховати від…", "Hide from…"),
+            (true, false) => l!("Вибрані контакти", "Selected contacts"),
+            _ => l!("Нова історія", "New story"),
+        };
         ui.painter().text(inner.left_top(), Align2::LEFT_TOP, title, FontId::proportional(17.0), ink());
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));
         let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
@@ -273,14 +470,16 @@ impl App {
         // The story as a 9:16 card on the left, the options on the right.
         let pw = (content.height() * 9.0 / 16.0).min(content.width() * 0.45);
         let card = Rect::from_center_size(pos2(content.left() + pw / 2.0, content.center().y), vec2(pw, pw * 16.0 / 9.0));
-        self.story_post_preview(ui, d, card, now);
+        if self.story_post_preview(ui, d, card, now) {
+            act = Some(Act::Edit);
+        }
         let side = Rect::from_min_max(pos2(card.right() + 16.0, content.top()), content.max);
         let mut child = ui.new_child(UiBuilder::new().max_rect(side));
         child.set_clip_rect(side.expand2(vec2(4.0, 0.0)));
         if d.picking {
             self.story_post_people(&mut child, d);
         } else {
-            act = self.story_post_options(&mut child, d);
+            act = self.story_post_options(&mut child, d).or(act);
         }
 
         let half = (buttons.width() - 8.0) / 2.0;
@@ -292,7 +491,8 @@ impl App {
             }
             return act;
         }
-        if glass::button(ui, left, "story-post-cancel", l!("Скасувати", "Cancel"), false, true).clicked() {
+        let cancel = if d.upload.is_some() { l!("Скасувати завантаження", "Cancel upload") } else { l!("Скасувати", "Cancel") };
+        if glass::button(ui, left, "story-post-cancel", cancel, false, true).clicked() {
             return Some(Act::Close);
         }
         match d.upload {
@@ -304,7 +504,7 @@ impl App {
                 ui.ctx().request_repaint();
             }
             None => {
-                let ready = !matches!(d.quota, Some(Err(_))) && !(d.target.is_none() && d.audience == StoryAudience::Selected && d.allow.is_empty());
+                let ready = !matches!(d.quota, Some(Err(_))) && !(d.target.is_none() && d.audience == StoryAudience::Selected && d.allow.is_empty()) && !(d.video && d.secs.is_none_or(|s| s > MAX_SECS));
                 if glass::button(ui, right, "story-post-send", l!("Опублікувати", "Post story"), true, ready).clicked() && ready {
                     act = Some(Act::Post);
                 }
@@ -314,7 +514,7 @@ impl App {
     }
 
     /// The photo or the playing video, cropped to the card like the viewer does, with the caption.
-    fn story_post_preview(&mut self, ui: &mut Ui, d: &mut Draft, card: Rect, now: f64) {
+    fn story_post_preview(&mut self, ui: &mut Ui, d: &mut Draft, card: Rect, now: f64) -> bool {
         let painter = ui.painter().clone();
         painter.rect_filled(card, 18.0, Color32::from_gray(18));
         if d.video && d.clip.is_none() {
@@ -345,6 +545,13 @@ impl App {
             painter.rect_filled(chip, 13.0, Color32::from_black_alpha(130));
             icons::draw(&painter, Rect::from_center_size(chip.center(), vec2(16.0, 16.0)), Icon::Video, glass::ON_DARK);
         }
+        let mut edit = false;
+        if d.upload.is_none() && !d.picking {
+            let r = Rect::from_min_size(pos2(card.right() - 46.0, card.top() + 10.0), vec2(36.0, 36.0));
+            if glass::icon_button(ui, r, "story-post-edit", Icon::Pencil, d.edit.is_some(), true).on_hover_text(l!("Редагувати", "Edit")).clicked() {
+                edit = true;
+            }
+        }
         // The caption as plain text: the viewer shows it the same way.
         let (text, _) = format::parse(d.caption.trim());
         if !text.is_empty() {
@@ -366,6 +573,7 @@ impl App {
             }).collect();
             painter.add(egui::Shape::line(pts, egui::Stroke::new(3.0, glass::ON_DARK)));
         }
+        edit
     }
 
     fn story_post_options(&mut self, ui: &mut Ui, d: &mut Draft) -> Option<Act> {
@@ -409,7 +617,7 @@ impl App {
                         if chip(ui, label, d.audience == a).clicked() {
                             d.audience = a;
                             if a == StoryAudience::Selected && d.allow.is_empty() {
-                                self.story_post_pick(d);
+                                self.story_post_pick(d, false);
                             }
                         }
                     }
@@ -420,10 +628,39 @@ impl App {
                         let text = if n == 0 { l!("Нікого не вибрано", "No one selected").to_owned() } else { lp!(n, ["Вибрано {n} людину", "Вибрано {n} людини", "Вибрано {n} людей"], ["{n} person selected", "{n} people selected"]) };
                         ui.label(egui::RichText::new(text).color(ink_dim()).size(12.5));
                         if ui.link(l!("Вибрати…", "Choose…")).clicked() {
-                            self.story_post_pick(d);
+                            self.story_post_pick(d, false);
                         }
                     });
                 }
+                if matches!(d.audience, StoryAudience::Everyone | StoryAudience::Contacts) {
+                    ui.horizontal(|ui| {
+                        let n = d.deny.len() as i32;
+                        let text = if n == 0 { l!("Без винятків", "No exceptions").to_owned() } else { lp!(n, ["Крім {n} людини", "Крім {n} людей", "Крім {n} людей"], ["Except {n} person", "Except {n} people"]) };
+                        ui.label(egui::RichText::new(text).color(ink_dim()).size(12.5));
+                        if ui.link(l!("Приховати від…", "Hide from…")).clicked() {
+                            self.story_post_pick(d, true);
+                        }
+                    });
+                }
+            }
+            let owner = d.target.or(self.profile.id);
+            let albums = owner.map(|o| self.story_albums(o)).unwrap_or_default();
+            if !albums.is_empty() {
+                section_title(ui, l!("Альбоми", "Albums"));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    for a in albums {
+                        let on = d.albums.contains(&a.id);
+                        if chip(ui, &a.title, on).clicked() {
+                            if on { d.albums.retain(|x| *x != a.id) } else { d.albums.push(a.id) }
+                        }
+                    }
+                });
+            }
+            if d.video && let Some(secs) = d.secs.filter(|s| *s > MAX_SECS) {
+                let secs = secs.round() as i32;
+                let text = lf!("Відео триває {secs} с, а історія — не довше 60 с: скоротіть його в редакторі (олівець на прев’ю)", "The video is {secs} s long and a story takes 60 s at most: trim it in the editor (the pencil on the preview)");
+                ui.label(egui::RichText::new(text).color(glass::danger()).size(12.5));
             }
             section_title(ui, l!("Тривалість", "Duration"));
             let premium = self.profile.premium;
@@ -461,11 +698,11 @@ impl App {
         act
     }
 
-    fn story_post_pick(&mut self, d: &mut Draft) {
+    fn story_post_pick(&mut self, d: &mut Draft, deny: bool) {
         if self.contacts.is_empty() {
             self.send(Cmd::LoadContacts);
         }
-        d.picking = true;
+        (d.picking, d.pick_deny) = (true, deny);
         d.query.clear();
     }
 
@@ -497,7 +734,7 @@ impl App {
                 glass::avatar(p, pos2(r.left() + 26.0, r.center().y), 17.0, &c.title, c.id.bot_api_dialog_id_unchecked(), kind_icon(c.kind), self.textures.get(&ImgKey::Avatar(c.id)));
                 p.galley(pos2(r.left() + 54.0, r.center().y - 9.0), elided(ui, &c.title, 14.5, ink(), w - 100.0), ink());
                 let mark = Rect::from_center_size(pos2(r.right() - 22.0, r.center().y), vec2(22.0, 22.0));
-                if d.allow.contains(&c.id) {
+                if (if d.pick_deny { &d.deny } else { &d.allow }).contains(&c.id) {
                     p.circle_filled(mark.center(), 11.0, ACCENT);
                     icons::draw(p, mark.shrink(4.0), Icon::Check, glass::ON_DARK);
                 } else {
@@ -509,11 +746,12 @@ impl App {
             }
         });
         if let Some(id) = toggle {
-            match d.allow.iter().position(|p| *p == id) {
+            let list = if d.pick_deny { &mut d.deny } else { &mut d.allow };
+            match list.iter().position(|p| *p == id) {
                 Some(i) => {
-                    d.allow.remove(i);
+                    list.remove(i);
                 }
-                None => d.allow.push(id),
+                None => list.push(id),
             }
         }
     }

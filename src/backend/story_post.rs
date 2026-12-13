@@ -5,6 +5,11 @@
 use super::stories::{peers_by_id, story_of};
 use super::*;
 use grammers_client::InvocationError;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+/// Uploads in flight by progress id, so "Cancel" can stop them.
+static UPLOADS: LazyLock<Mutex<HashMap<u64, tokio::task::AbortHandle>>> = LazyLock::new(Default::default);
 
 /// Who sees a story of ours; channels' stories are public.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -27,6 +32,10 @@ pub struct StoryDraft {
     pub caption: String,
     pub audience: StoryAudience,
     pub allow: Vec<PeerId>,
+    /// People left out of "Everyone" and "Contacts".
+    pub deny: Vec<PeerId>,
+    /// Albums of the profile the story is added to.
+    pub albums: Vec<i32>,
     /// Screenshots and forwarding forbidden.
     pub noforwards: bool,
     /// Seconds it stays in the strip.
@@ -129,16 +138,21 @@ impl Worker {
                     Some(p) => self.peer_ref(p)?.into(),
                     None => tl::enums::InputPeer::PeerSelf,
                 };
-                let allow = d
-                    .allow
-                    .iter()
-                    .filter(|p| p.kind() == grammers_client::session::types::PeerKind::User)
-                    .map(|p| self.peer_ref(*p).map(tl::enums::InputUser::from))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let users = |list: &[PeerId]| {
+                    list.iter()
+                        .filter(|p| p.kind() == grammers_client::session::types::PeerKind::User)
+                        .map(|p| self.peer_ref(*p).map(tl::enums::InputUser::from))
+                        .collect::<Result<Vec<_>, _>>()
+                };
+                let (allow, deny) = (users(&d.allow)?, users(&d.deny)?);
                 let (out, loader) = (self.out.clone(), self.loader.clone());
                 // Uploading a video takes a while: other commands go on meanwhile.
-                tokio::spawn(async move {
-                    let res = post(&client, peer, d.clone(), allow, &out).await;
+                let id = d.upload;
+                let task = tokio::spawn(async move {
+                    let res = post(&client, peer, d.clone(), (allow, deny), &out).await;
+                    if let Ok(mut u) = UPLOADS.lock() {
+                        u.remove(&d.upload);
+                    }
                     out.send(Ev::UploadDone(d.upload));
                     out.send(match res {
                         Ok(Some((owner, item))) => Ev::StoryPosted { peer: Some(owner), story: Some(story_of(loader.as_ref(), owner, &item)) },
@@ -146,6 +160,31 @@ impl Worker {
                         Err(e) => Ev::StoryPostFailed(e),
                     });
                 });
+                if let Ok(mut u) = UPLOADS.lock() {
+                    u.insert(id, task.abort_handle());
+                }
+            }
+            Cmd::CancelStoryUpload(id) => {
+                if let Some(h) = UPLOADS.lock().ok().and_then(|mut u| u.remove(&id)) {
+                    h.abort();
+                    self.out.send(Ev::UploadDone(id));
+                }
+            }
+            Cmd::EditStory { peer, id, caption } => {
+                let input = self.story_peer(&client, peer).await?;
+                let (text, ents) = format::parse(caption.trim());
+                let req = tl::functions::stories::EditStory { peer: input, id, media: None, media_areas: None, caption: Some(text), entities: Some(ents), privacy_rules: None, music: None };
+                match client.invoke(&req).await {
+                    Ok(_) => self.out.send(Ev::StoryEdited { peer, id, caption: format::parse(caption.trim()).0 }),
+                    // Nothing changed is not a failure.
+                    Err(e) if e.is("STORY_NOT_MODIFIED") => {}
+                    Err(e) => return Err(lf!("Історію не змінено: {e}", "The story was not changed: {e}")),
+                }
+            }
+            Cmd::DeleteStory { peer, id } => {
+                let input = self.story_peer(&client, peer).await?;
+                client.invoke(&tl::functions::stories::DeleteStories { peer: input, id: vec![id] }).await.map_err(|e| lf!("Історію не видалено: {e}", "The story was not deleted: {e}"))?;
+                self.out.send(Ev::StoryDeleted { peer, id });
             }
             _ => {}
         }
@@ -153,7 +192,7 @@ impl Worker {
     }
 }
 
-async fn post(client: &Client, peer: tl::enums::InputPeer, d: StoryDraft, allow: Vec<tl::enums::InputUser>, out: &Emitter) -> Result<Option<(PeerId, tl::types::StoryItem)>, String> {
+async fn post(client: &Client, peer: tl::enums::InputPeer, d: StoryDraft, (allow, deny): (Vec<tl::enums::InputUser>, Vec<tl::enums::InputUser>), out: &Emitter) -> Result<Option<(PeerId, tl::types::StoryItem)>, String> {
     let video = is_story_video(&d.path);
     let media = if video {
         let src = d.path.clone();
@@ -171,12 +210,16 @@ async fn post(client: &Client, peer: tl::enums::InputPeer, d: StoryDraft, allow:
         }
         reply::photo(up, false)
     };
-    let privacy_rules: Vec<tl::enums::InputPrivacyRule> = match (d.target, d.audience) {
+    let mut privacy_rules: Vec<tl::enums::InputPrivacyRule> = match (d.target, d.audience) {
         (Some(_), _) | (None, StoryAudience::Everyone) => vec![tl::types::InputPrivacyValueAllowAll {}.into()],
         (None, StoryAudience::Contacts) => vec![tl::types::InputPrivacyValueAllowContacts {}.into()],
         (None, StoryAudience::CloseFriends) => vec![tl::types::InputPrivacyValueAllowCloseFriends {}.into()],
         (None, StoryAudience::Selected) => vec![tl::types::InputPrivacyValueAllowUsers { users: allow }.into()],
     };
+    // Exceptions only make sense for the wide audiences.
+    if d.target.is_none() && !deny.is_empty() && matches!(d.audience, StoryAudience::Everyone | StoryAudience::Contacts) {
+        privacy_rules.push(tl::types::InputPrivacyValueDisallowUsers { users: deny }.into());
+    }
     let (caption, ents) = format::parse(d.caption.trim());
     let req = tl::functions::stories::SendStory {
         pinned: d.pinned,
@@ -193,7 +236,7 @@ async fn post(client: &Client, peer: tl::enums::InputPeer, d: StoryDraft, allow:
         period: (d.period != 86_400).then_some(d.period),
         fwd_from_id: None,
         fwd_from_story: None,
-        albums: None,
+        albums: (!d.albums.is_empty()).then(|| d.albums.clone()),
         music: None,
     };
     let updates = client.invoke(&req).await.map_err(|e| post_error(&e))?;

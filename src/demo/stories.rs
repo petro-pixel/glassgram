@@ -12,7 +12,7 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             let list = story_post::strip().into_iter().chain(demo).collect();
             app.push_event(Ev::Stories(list));
         }
-        cmd @ (Cmd::LoadStoryTargets | Cmd::CanPostStory(_) | Cmd::PostStory(_)) => story_post::handle(app, cmd),
+        cmd @ (Cmd::LoadStoryTargets | Cmd::CanPostStory(_) | Cmd::PostStory(_) | Cmd::EditStory { .. } | Cmd::DeleteStory { .. } | Cmd::CancelStoryUpload(_)) => story_post::handle(app, cmd),
         cmd @ (Cmd::LoadPeerStories(peer) | Cmd::LoadStoryVideo { peer, .. }) if story_post::owns(peer) => story_post::handle(app, cmd),
         Cmd::LoadPeerStories(peer) => {
             let ids = app.stories_ids(peer);

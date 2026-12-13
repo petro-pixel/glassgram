@@ -74,6 +74,29 @@ impl App {
         self.send(Cmd::LoadProfileStories { peer, list, offset });
     }
 
+    /// The albums a profile has, as last asked.
+    pub(super) fn story_albums(&self, peer: PeerId) -> Vec<StoryAlbum> {
+        self.profile_stories.albums.get(&peer).cloned().unwrap_or_default()
+    }
+
+    /// A deleted story leaves every grid it was in.
+    pub(super) fn profile_story_forget(&mut self, peer: PeerId, id: i32) {
+        for ((p, _), g) in &mut self.profile_stories.grids {
+            if *p == peer && g.stories.iter().any(|s| s.id == id) {
+                g.stories.retain(|s| s.id != id);
+                g.total = (g.total - 1).max(0);
+            }
+        }
+    }
+
+    pub(super) fn profile_story_recaption(&mut self, peer: PeerId, id: i32, caption: &str) {
+        for ((p, _), g) in &mut self.profile_stories.grids {
+            if *p == peer && let Some(s) = g.stories.iter_mut().find(|s| s.id == id) {
+                s.caption = caption.to_owned();
+            }
+        }
+    }
+
     /// How many pinned stories a profile has; `None` while unknown or none.
     pub(super) fn profile_story_count(&self, peer: PeerId) -> Option<i32> {
         self.profile_stories.grids.get(&(peer, StoryList::Pinned)).map(|g| g.total.max(g.stories.len() as i32)).filter(|n| *n > 0)
