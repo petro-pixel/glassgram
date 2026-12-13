@@ -559,8 +559,16 @@ pub enum Cmd {
     SetEmojiStatus { id: Option<i64>, until: Option<i32> },
     /// Channels similar to this one, for its profile.
     LoadSimilarChannels(PeerId),
-    /// A bot's preview screenshots and clips, for its profile.
-    LoadBotPreviews(PeerId),
+    /// A bot's preview screenshots and clips in a language (empty: the default), for its profile.
+    LoadBotPreviews { peer: PeerId, lang: String },
+    /// A preview clip to play: downloaded, then `Ev::BotPreviewVideo`.
+    BotPreviewVideo { peer: PeerId, lang: String, id: i64 },
+    /// Our bot: adds a picture or clip to its previews.
+    BotPreviewAdd { peer: PeerId, lang: String, path: PathBuf },
+    /// Our bot: removes a preview.
+    BotPreviewDelete { peer: PeerId, lang: String, id: i64 },
+    /// Our bot: moves a preview to position `to`.
+    BotPreviewMove { peer: PeerId, lang: String, id: i64, to: usize },
     /// The chat's music files for the player queue (`messages.search` with the music filter).
     LoadMusic(PeerId),
     /// The music a user saved to their profile.
@@ -1037,8 +1045,11 @@ pub enum Ev {
     Gifts { peer: PeerId, gifts: Vec<Gift>, total: i32 },
     /// Recommended channels for a channel's profile; `total` counts those shown only with Premium.
     SimilarChannels { peer: PeerId, chats: Vec<ChatInfo>, total: i32 },
-    /// A bot's preview media; empty when it has none.
-    BotPreviews { peer: PeerId, previews: Vec<BotPreview> },
+    /// A bot's preview media in `lang`; empty when it has none. `langs` (the owner's view) are the
+    /// languages with a set of their own; `own`: the bot is ours to edit.
+    BotPreviews { peer: PeerId, previews: Vec<BotPreview>, langs: Vec<String>, lang: String, own: bool },
+    /// A preview clip downloaded for playing.
+    BotPreviewVideo { id: i64, path: PathBuf },
     /// A chat's music files, oldest first.
     Music { peer: PeerId, msgs: Vec<Msg> },
     /// A user's profile music in their order, and how many tracks there are in all.
@@ -1537,7 +1548,7 @@ impl Worker {
             Cmd::LoadEffects => self.effects_cmd().await,
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,
-            cmd @ Cmd::LoadBotPreviews(_) => self.bot_previews_cmd(cmd).await,
+            cmd @ (Cmd::LoadBotPreviews { .. } | Cmd::BotPreviewVideo { .. } | Cmd::BotPreviewAdd { .. } | Cmd::BotPreviewDelete { .. } | Cmd::BotPreviewMove { .. }) => self.bot_previews_cmd(cmd).await,
             cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. }) => self.music_cmd(cmd).await,
             cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => self.send_as_cmd(cmd).await,
             cmd @ (Cmd::OpenBotStart { .. } | Cmd::StartBot { .. }) => self.bot_start_cmd(cmd).await,

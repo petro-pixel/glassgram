@@ -69,7 +69,7 @@ pub(super) struct InfoPanel {
     /// Gifts and how many there are in all; `None` until loaded.
     gifts: Option<(Vec<crate::backend::Gift>, i32)>,
     /// A bot's preview media; empty: no tab.
-    pub(super) previews: Vec<crate::backend::BotPreview>,
+    pub(super) previews: super::bot_previews::Previews,
     pub(super) notify_open: bool,
     /// The sound list under the notification menu is unfolded.
     sound_open: bool,
@@ -169,7 +169,7 @@ impl App {
             shared: HashMap::new(),
             similar: None,
             gifts: None,
-            previews: Vec::new(),
+            previews: Default::default(),
             notify_open: false,
             sound_open: false,
             ttl_open: false,
@@ -186,7 +186,7 @@ impl App {
             self.send(Cmd::LoadSavedMusic(peer));
         }
         if kind == ChatKind::Bot {
-            self.send(Cmd::LoadBotPreviews(peer));
+            self.send(Cmd::LoadBotPreviews { peer, lang: String::new() });
         }
         if matches!(kind, ChatKind::User | ChatKind::Channel) {
             self.open_profile_stories(peer);
@@ -403,7 +403,7 @@ impl App {
                     }
                 }
                 Tab::Stories => self.story_grid(ui, info.peer, &chat.title, chat.kind, false),
-                Tab::Previews => self.bot_preview_grid(ui, &info.previews),
+                Tab::Previews => self.bot_preview_grid(ui, info.peer, &mut info.previews),
                 Tab::Similar => {
                     let (chats, total) = info.similar.as_ref().map_or((&[][..], 0), |(c, t)| (&c[..], *t));
                     if let Some(c) = self.similar_list(ui, chats, total) {
@@ -935,7 +935,7 @@ fn info_tabs(ui: &mut Ui, chat: &ChatInfo, info: &InfoPanel, stories: Option<i32
             }
         }
         // A bot's preview leads its profile, as in Telegram Desktop.
-        if !info.previews.is_empty() && chip(ui, l!("Прев'ю", "Preview"), info.tab == Tab::Previews).clicked() {
+        if (!info.previews.list.is_empty() || info.previews.own) && chip(ui, l!("Прев'ю", "Preview"), info.tab == Tab::Previews).clicked() {
             todo.push(Do::Tab(Tab::Previews));
         }
         // Stories come first, as in Telegram Desktop's profile.

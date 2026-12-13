@@ -286,7 +286,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::Transcribe { peer, id } => aitext::transcribe(app, peer, id),
         Cmd::Dictate(path) => dictation::dictate(app, &path),
         Cmd::LoadDictationLangs(peer) => dictation::langs(app, peer),
-        Cmd::LoadBotPreviews(peer) => bot_previews::load(app, peer),
+        cmd @ (Cmd::LoadBotPreviews { .. } | Cmd::BotPreviewVideo { .. } | Cmd::BotPreviewAdd { .. } | Cmd::BotPreviewDelete { .. } | Cmd::BotPreviewMove { .. }) => bot_previews::handle(app, cmd),
         Cmd::Summarize { peer, id } => aitext::summarize(app, peer, id),
         Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
         Cmd::LoadAiTones => aicompose::tones(app),

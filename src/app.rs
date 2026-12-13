@@ -1232,7 +1232,8 @@ impl App {
             Ev::Transcribed { peer, id, result } => self.on_transcribed(peer, id, result),
             Ev::Dictated(result) => self.on_dictated(result),
             Ev::DictationLangs { peer, langs } => self.on_dictation_langs(peer, langs),
-            Ev::BotPreviews { peer, previews } => self.on_bot_previews(peer, previews),
+            Ev::BotPreviews { peer, previews, langs, lang, own } => self.on_bot_previews(peer, previews, langs, lang, own),
+            Ev::BotPreviewVideo { id, path } => self.on_bot_preview_video(id, path),
             Ev::Summarized { peer, id, result } => self.on_summarized(peer, id, result),
             Ev::AiComposed { draft, mode, result } => self.on_ai_composed(draft, mode, result),
             Ev::AiTones(tones) => self.on_ai_tones(tones),
@@ -1803,6 +1804,7 @@ impl eframe::App for App {
             self.export_view(ui);
         }
         self.wallpaper_picker_view(ui);
+        self.bot_preview_viewer(ui);
         self.info_confirm_view(ui);
         self.opening_view(ui);
         self.web_app_ask_view(ui);

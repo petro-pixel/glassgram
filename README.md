@@ -119,7 +119,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/history.rs`, `src/app/bubbles.rs` | The open chat: history, header, overlays; drawing bubbles, albums, media cards, reactions |
 | `src/app/composer.rs`, `src/app/recording.rs` | The message field: text, files, stickers, emoji, inline bots; voice and round video recording |
 | `src/app/dictation.rs`, `src/backend/dictation.rs` | Dictation: a recording turned into text at the field's cursor (`transcribeAudioFile`), recognised languages |
-| `src/app/bot_previews.rs`, `src/backend/bot_previews.rs` | A bot's preview screenshots and clips in its info (`bots.getPreviewMedias`) |
+| `src/app/bot_previews.rs`, `src/backend/bot_previews.rs` | A bot's preview screenshots and clips in its info (`bots.getPreviewMedias`), opened full-size (clips loop), per language and editable for our own bots (`bots.getPreviewInfo`, add / move / delete) |
 | `src/app/media.rs`, `src/app/dialogs.rs` | Audio player, video clips, photo viewer; export, forward, schedule boxes |
 | `src/app/videoplayer.rs` | Video player: seek bar, volume, speed, full screen, picture-in-picture |
 | `src/backend/stream.rs` | Streaming large videos: a local HTTP server (127.0.0.1) serving byte ranges fetched from Telegram on demand |
