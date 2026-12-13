@@ -37,18 +37,29 @@ out gradually over the next few days on Windows, macOS and Linux.";
 /// The first call answers "pending" with the start of the text, the re-ask with all of it.
 pub(super) fn transcribe(app: &mut App, peer: PeerId, id: i32) {
     let result = match speech(id) {
-        Some(text) if app.demo_transcribing(peer, id) => Ok(Transcript { pending: false, text: text.into(), trial: None }),
-        Some(text) => Ok(Transcript { pending: true, text: text.split(' ').take(4).collect::<Vec<_>>().join(" "), trial: None }),
+        Some(text) if app.demo_transcribing(peer, id) => Ok(Transcript { pending: false, text: text.into(), id: 7000 + id as i64, trial: None }),
+        Some(text) => Ok(Transcript { pending: true, text: text.split(' ').take(4).collect::<Vec<_>>().join(" "), id: 7000 + id as i64, trial: None }),
         None => Err(l!("Не вдалося розпізнати мовлення", "Could not recognise the speech").into()),
     };
     app.push_event(Ev::Transcribed { peer, id, result });
 }
 
-pub(super) fn summarize(app: &mut App, peer: PeerId, id: i32) {
-    let text = "• The chat list loads twice as fast, downloads resume after a lost connection\n\
+/// The summary in the language and tone asked for; the demo has a few ready-made ones.
+pub(super) fn summarize(app: &mut App, peer: PeerId, id: i32, to_lang: Option<String>, tone: Option<String>) {
+    let text = match (to_lang.as_deref(), tone.as_deref()) {
+        (Some("uk"), _) => "• Список чатів завантажується вдвічі швидше, завантаження відновлюються після обриву\n\
+• Голос у текст, підсумки довгих дописів від ШІ, переклади зберігають форматування\n\
+• Скляні теми з розмиттям, анімації 120 Гц, оновлені налаштування\n\
+• Міні-застосунки на весь екран; оновлення розійдеться за кілька днів",
+        (_, Some("pirate")) => "Arr! The chat list sails twice as fast and downloads never walk the plank.\n\
+Voices turn to text, long posts shrink to a few lines, glass themes shimmer at 120 Hz.\n\
+Mini apps hoist full sails; the update reaches every port within days.",
+        (_, Some(_)) => "The new desktop release loads chats twice as fast, resumes interrupted downloads, turns voice into text, summarizes long posts and adds glass themes. It rolls out over the next few days.",
+        _ => "• The chat list loads twice as fast, downloads resume after a lost connection\n\
 • Voice-to-text, AI summaries of long posts, translations keep formatting\n\
 • Glass themes with blur, 120 Hz animations, a reworked settings window\n\
-• Mini apps go full screen; rolling out over the next few days";
+• Mini apps go full screen; rolling out over the next few days",
+    };
     let result = if id == POST { Ok((text.to_owned(), Vec::new())) } else { Err(l!("Для цього повідомлення немає підсумку", "There is no summary for this message").into()) };
     app.push_event(Ev::Summarized { peer, id, result });
 }

@@ -9,7 +9,7 @@ use grammers_client::session::types::{PeerAuth, PeerId, PeerRef};
 use libsql::{Connection, params};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::backend::{ChatInfo, Ev, FactCheck, Msg, Queued, Reaction, make_private};
+use crate::backend::{ChatInfo, Ev, FactCheck, Msg, Queued, Reaction, SavedTranscript, make_private};
 
 /// Bump when the shape of `Msg` or `ChatInfo` changes: the old cache is then simply wiped.
 const VERSION: i64 = 1;
@@ -41,6 +41,10 @@ enum Op {
     Reactions { peer: PeerId, id: i32, reactions: Vec<Reaction> },
     /// Fetched fact checks: the next launch shows them before asking again.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
+    /// A finished transcription: it stays with the message.
+    Transcript { peer: PeerId, id: i32, saved: SavedTranscript },
+    /// Our thumb under a transcription.
+    Rated { peer: PeerId, id: i32, good: bool },
     /// A page of history older than `before` (or the newest one).
     History { peer: PeerId, before: Option<i32>, limit: usize, reply: oneshot::Sender<Vec<Msg>> },
     Clear,
@@ -112,6 +116,10 @@ impl Cache {
         rx.await.unwrap_or_default()
     }
 
+    pub fn transcript_rated(&self, peer: PeerId, id: i32, good: bool) {
+        let _ = self.0.send(Op::Rated { peer, id, good });
+    }
+
     /// Remembers what the backend just handed to the UI.
     pub fn observe(&self, ev: &Ev) {
         let op = match ev {
@@ -120,6 +128,7 @@ impl Cache {
             Ev::Deleted { ids, peer } => Op::Delete { peer: *peer, ids: ids.clone() },
             Ev::Reactions { peer, id, reactions, .. } => Op::Reactions { peer: *peer, id: *id, reactions: reactions.clone() },
             Ev::FactChecks { peer, checks } if !checks.is_empty() => Op::FactChecks { peer: *peer, checks: checks.clone() },
+            Ev::Transcribed { peer, id, result: Ok(t) } if !t.pending && !t.text.is_empty() => Op::Transcript { peer: *peer, id: *id, saved: SavedTranscript { text: t.text.clone(), id: t.id, rated: None } },
             _ => return,
         };
         let _ = self.0.send(op);
@@ -142,6 +151,7 @@ async fn open(path: &Path) -> Result<Connection, libsql::Error> {
          CREATE TABLE IF NOT EXISTS messages (peer INTEGER NOT NULL, id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (peer, id));
          CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS outbox (key INTEGER PRIMARY KEY, data TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS transcripts (peer INTEGER NOT NULL, id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (peer, id));
          PRAGMA user_version = {VERSION};"
     ))
     .await?;
@@ -199,7 +209,10 @@ async fn apply(conn: &Connection, op: Op) -> Result<(), libsql::Error> {
             let tx = conn.transaction().await?;
             for id in ids {
                 match peer {
-                    Some(p) => tx.execute("DELETE FROM messages WHERE peer = ?1 AND id = ?2", params![key(p), id]).await?,
+                    Some(p) => {
+                        tx.execute("DELETE FROM transcripts WHERE peer = ?1 AND id = ?2", params![key(p), id]).await?;
+                        tx.execute("DELETE FROM messages WHERE peer = ?1 AND id = ?2", params![key(p), id]).await?
+                    }
                     // Ids without a chat are unique within the account's private chats and small groups.
                     None => tx.execute("DELETE FROM messages WHERE peer > ?1 AND id = ?2", params![CHANNEL_IDS, id]).await?,
                 };
@@ -211,6 +224,30 @@ async fn apply(conn: &Connection, op: Op) -> Result<(), libsql::Error> {
             for (id, check) in checks {
                 // An empty one was removed: the message no longer has a fact check.
                 patch(conn, peer, id, |m| m.factcheck = (!check.text.is_empty()).then_some(check)).await?;
+            }
+        }
+        Op::Transcript { peer, id, saved } => {
+            // Kept apart from the messages: fetching a message again replaces its row.
+            let mut rows = conn.query("SELECT data FROM transcripts WHERE peer = ?1 AND id = ?2", params![key(peer), id]).await?;
+            let old = match rows.next().await? {
+                Some(row) => serde_json::from_str::<SavedTranscript>(&row.get::<String>(0)?).ok(),
+                None => None,
+            };
+            // A thumb stays only on the transcription it was given to.
+            let rated = old.filter(|t| t.id == saved.id).and_then(|t| t.rated);
+            if let Ok(data) = serde_json::to_string(&SavedTranscript { rated, ..saved }) {
+                conn.execute("INSERT OR REPLACE INTO transcripts (peer, id, data) VALUES (?1, ?2, ?3)", params![key(peer), id, data]).await?;
+            }
+        }
+        Op::Rated { peer, id, good } => {
+            let mut rows = conn.query("SELECT data FROM transcripts WHERE peer = ?1 AND id = ?2", params![key(peer), id]).await?;
+            if let Some(row) = rows.next().await?
+                && let Ok(mut t) = serde_json::from_str::<SavedTranscript>(&row.get::<String>(0)?)
+            {
+                t.rated = Some(good);
+                if let Ok(data) = serde_json::to_string(&t) {
+                    conn.execute("UPDATE transcripts SET data = ?3 WHERE peer = ?1 AND id = ?2", params![key(peer), id, data]).await?;
+                }
             }
         }
         Op::History { peer, before, limit, reply } => {
@@ -227,10 +264,19 @@ async fn apply(conn: &Connection, op: Op) -> Result<(), libsql::Error> {
                 }
             }
             msgs.reverse();
+            if let (Some(first), Some(last)) = (msgs.first().map(|m| m.id), msgs.last().map(|m| m.id)) {
+                let mut rows = conn.query("SELECT id, data FROM transcripts WHERE peer = ?1 AND id BETWEEN ?2 AND ?3", params![key(peer), first, last]).await?;
+                while let Some(row) = rows.next().await? {
+                    let id = row.get::<i32>(0)?;
+                    if let Some(m) = msgs.iter_mut().find(|m| m.id == id) {
+                        m.transcript = serde_json::from_str(&row.get::<String>(1)?).ok();
+                    }
+                }
+            }
             let _ = reply.send(msgs);
         }
         Op::Clear => {
-            conn.execute_batch("DELETE FROM dialogs; DELETE FROM messages; DELETE FROM meta; DELETE FROM outbox;").await?;
+            conn.execute_batch("DELETE FROM dialogs; DELETE FROM messages; DELETE FROM meta; DELETE FROM outbox; DELETE FROM transcripts;").await?;
         }
         Op::Flush(reply) => {
             let _ = reply.send(());

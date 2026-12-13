@@ -433,9 +433,20 @@ impl Reaction {
     }
 }
 
+/// A picture on a poll or on one of its answers; `id` is the key of `ImgKey::Page`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PollPic {
+    pub id: i64,
+    /// A clip's cover: drawn with a play mark.
+    pub video: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PollOption {
     pub text: String,
+    /// The picture of the answer.
+    #[serde(default)]
+    pub media: Option<PollPic>,
     pub option: Vec<u8>,
     pub voters: i32,
     pub chosen: bool,
@@ -468,6 +479,22 @@ pub struct PollInfo {
     /// Quiz explanation, shown once answered.
     #[serde(default)]
     pub solution: Option<String>,
+    /// The picture above the question.
+    #[serde(default)]
+    pub media: Option<PollPic>,
+    /// Only users from these countries (ISO 3166-1 alpha-2) may vote.
+    #[serde(default)]
+    pub countries: Vec<String>,
+}
+
+/// A finished transcription as the cache keeps it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SavedTranscript {
+    pub text: String,
+    /// The server's id of the transcription, for rating it.
+    pub id: i64,
+    /// Our thumb: `Some(true)` up, `Some(false)` down.
+    pub rated: Option<bool>,
 }
 
 /// A checklist (`messageMediaToDo`).
@@ -764,6 +791,9 @@ pub struct Msg {
     /// A long post the server can summarize: the language it is written in.
     #[serde(default)]
     pub summary_lang: Option<String>,
+    /// A finished transcription of a voice or round video message, kept across restarts.
+    #[serde(default)]
+    pub transcript: Option<SavedTranscript>,
     /// A call's service message: drawn as a call card.
     #[serde(default)]
     pub call: Option<CallInfo>,
@@ -829,6 +859,7 @@ impl Msg {
             ttl: None,
             as_channel: false,
             summary_lang: None,
+            transcript: None,
             call: None,
             factcheck: None,
             rank: None,

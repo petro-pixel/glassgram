@@ -248,6 +248,10 @@ enum Action {
     Translate(i32),
     /// Transcribe a voice or round video message, or fold its text.
     Transcribe(i32),
+    /// A thumb under a finished transcription: (message, good).
+    RateTranscript(i32, bool),
+    /// The AI summary again in another language or tone: (message, language code, tone).
+    SummaryAs(i32, Option<String>, Option<String>),
     /// Show a long post's AI summary, or the original again.
     Summary(i32),
     /// Report a message to Telegram's moderators.
@@ -1100,6 +1104,7 @@ impl App {
                 self.bot_start.insert(peer, param);
             }
             Ev::History { peer, msgs, older } => {
+                self.remember_transcripts(&msgs);
                 if older {
                     self.loading_older = false;
                     self.exhausted.insert(peer, msgs.is_empty());
@@ -1599,7 +1604,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
+            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
         }
     }
 

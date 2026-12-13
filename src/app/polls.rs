@@ -1,9 +1,13 @@
 //! Polls: the card in a bubble, the "New poll" box as in Telegram Desktop (question, answers with a
 //! new empty row appearing as you type, anonymous voting, multiple answers, quiz mode, time limit and
-//! the 2026 options), "View results" with voters per answer, and adding an answer to an open poll.
+//! the 2026 options, a picture on the poll and on each answer), "View results" with voters per answer,
+//! and adding an answer to an open poll. The card shows those pictures and the countries a poll is
+//! limited to.
+
+use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::backend::{NewPoll, PollInfo, PollVoter};
+use crate::backend::{NewPoll, PollInfo, PollPic, PollVoter};
 
 /// Limits of the official clients.
 const MAX_OPTIONS: usize = 10;
@@ -13,6 +17,38 @@ const SOLUTION_MAX: usize = 200;
 
 /// Voting time limits offered in the box, in seconds.
 const PERIODS: [i32; 3] = [3600, 86_400, 7 * 86_400];
+
+/// The picture above a poll's question, and an answer's thumbnail (both times the card scale).
+const PIC_H: f32 = 130.0;
+const THUMB: f32 = 30.0;
+
+/// Textures of the poll pictures on screen, handed to the free functions drawing cards through the
+/// egui context, like effects do.
+#[derive(Clone, Default)]
+struct Pics(Arc<Mutex<HashMap<i64, TextureHandle>>>);
+
+fn pics_slot() -> egui::Id {
+    egui::Id::unique("poll-pics")
+}
+
+/// A poll picture in `r`, or a placeholder until it arrives; a clip's cover gets a play mark.
+fn draw_pic(ui: &Ui, r: Rect, radius: f32, pic: &PollPic) {
+    let tex = ui.ctx().data(|d| d.get_temp::<Pics>(pics_slot())).and_then(|p| p.0.lock().ok()?.get(&pic.id).cloned());
+    let p = ui.painter();
+    match tex {
+        Some(t) => glass::image_rounded(p, r, radius, t.id(), t.size_vec2()),
+        None => {
+            p.rect_filled(r, radius, glass::veil(22));
+            icons::draw(p, Rect::from_center_size(r.center(), vec2(20.0, 20.0)), Icon::Image, ink_dim());
+        }
+    }
+    if pic.video {
+        let side = (r.height() * 0.5).min(36.0);
+        let c = Rect::from_center_size(r.center(), vec2(side, side));
+        p.circle_filled(c.center(), side / 2.0, Color32::from_black_alpha(130));
+        icons::draw(p, c.shrink(side * 0.25), Icon::Play, glass::ON_DARK);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Polls {
@@ -24,6 +60,7 @@ pub(super) struct Polls {
     adding: Option<(PeerId, i32, String)>,
     /// "Stop poll?" confirmation: (chat, poll message).
     stopping: Option<(PeerId, i32)>,
+    pics: Pics,
 }
 
 /// "Retract vote" and "Stop poll" in a poll message's menu, as in Telegram Desktop.
@@ -65,6 +102,14 @@ pub(super) struct PollForm {
     subscribers_only: bool,
     /// Channels always vote anonymously.
     channel: bool,
+    /// A picture above the question, and one per answer row, as files.
+    media: Option<std::path::PathBuf>,
+    pics: Vec<Option<std::path::PathBuf>>,
+}
+
+/// Asks for an image file.
+fn pick_picture() -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new().set_title(l!("Оберіть зображення", "Choose a picture")).add_filter("Images", &["jpg", "jpeg", "png", "webp"]).pick_file()
 }
 
 impl PollForm {
@@ -131,7 +176,8 @@ pub(super) fn card_height(ui: &Ui, poll: &PollInfo, w: f32, k: f32, chosen: &[Ve
     let answering = !poll.voted() && !poll.closed;
     let button = poll.multiple && answering && !chosen.is_empty();
     let add = poll.open_answers && !poll.closed && poll.answers.len() < MAX_OPTIONS;
-    q.size().y + (22.0 + poll.answers.len() as f32 * 40.0 + if add { 40.0 } else { 0.0 } + 20.0) * k + if button { 40.0 } else { 0.0 }
+    let extra = (if poll.media.is_some() { PIC_H + 6.0 } else { 0.0 } + if poll.countries.is_empty() { 0.0 } else { 18.0 }) * k;
+    extra + q.size().y + (22.0 + poll.answers.len() as f32 * 40.0 + if add { 40.0 } else { 0.0 } + 20.0) * k + if button { 40.0 } else { 0.0 }
 }
 
 /// The poll card: answers to pick, or results with bars; "View results" for public polls.
@@ -140,6 +186,10 @@ pub(super) fn draw_card(ui: &mut Ui, m: &Msg, poll: &PollInfo, rect: Rect, k: f3
     let mut action = None;
     let q = question_galley(ui, poll, rect.width(), k);
     let mut y = rect.top();
+    if let Some(pic) = &poll.media {
+        draw_pic(ui, Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), PIC_H * k)), 10.0, pic);
+        y += (PIC_H + 6.0) * k;
+    }
     let qh = q.size().y;
     p.galley(pos2(rect.left(), y), q, ink());
     y += qh + 2.0;
@@ -158,18 +208,31 @@ pub(super) fn draw_card(ui: &mut Ui, m: &Msg, poll: &PollInfo, rect: Rect, k: f3
     }
     p.galley(pos2(rect.left(), y), elided(ui, &sub, 12.0 * k, rgba(ink(), 160), rect.width()), ink());
     y += 20.0 * k;
+    if !poll.countries.is_empty() {
+        let names = factcheck::country_names(ui.ctx(), &poll.countries);
+        let note = lf!("Лише для користувачів з: {names}", "Only for users from {names}");
+        p.galley(pos2(rect.left(), y - 2.0 * k), elided(ui, &note, 12.0 * k, rgba(ink(), 160), rect.width()), ink());
+        y += 18.0 * k;
+    }
     let show = results_shown(poll);
     let answering = !poll.voted() && !poll.closed;
     let stroke = egui::Stroke::new(1.5, rgba(ink(), 180));
     for a in &poll.answers {
         let r = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), 36.0 * k));
+        // An answer's picture sits at the row's right end; the text keeps clear of it.
+        let thumb_w = if let Some(pic) = &a.media {
+            draw_pic(ui, Rect::from_center_size(pos2(r.right() - THUMB * k / 2.0, r.center().y - 2.0), vec2(THUMB, THUMB) * k), 6.0, pic);
+            (THUMB + 6.0) * k
+        } else {
+            0.0
+        };
         if show {
             let pct = if poll.total > 0 { a.voters as f32 / poll.total as f32 } else { 0.0 };
             p.text(pos2(r.left(), r.top() + 2.0), Align2::LEFT_TOP, format!("{:.0}%", pct * 100.0), FontId::proportional(13.0 * k), ink());
             let label = format!("{}{}", a.text, if a.chosen { "  ✓" } else { "" });
             let x = 44.0 * k;
-            p.galley(pos2(r.left() + x, r.top() + 2.0), elided(ui, &label, 14.0 * k, ink(), r.width() - x), ink());
-            let bar = Rect::from_min_size(pos2(r.left() + x, r.bottom() - 9.0), vec2((r.width() - x) * pct.max(0.02), 4.0));
+            p.galley(pos2(r.left() + x, r.top() + 2.0), elided(ui, &label, 14.0 * k, ink(), r.width() - x - thumb_w), ink());
+            let bar = Rect::from_min_size(pos2(r.left() + x, r.bottom() - 9.0), vec2((r.width() - x - thumb_w) * pct.max(0.02), 4.0));
             let col = if poll.quiz && a.correct { Color32::from_rgb(70, 220, 120) } else if a.chosen { ink() } else { rgba(ink(), 140) };
             p.rect_filled(bar, 2.0, col);
         } else {
@@ -185,7 +248,7 @@ pub(super) fn draw_card(ui: &mut Ui, m: &Msg, poll: &PollInfo, rect: Rect, k: f3
             } else {
                 p.circle_stroke(c, 8.0 * k, stroke);
             }
-            let label = elided(ui, &a.text, 14.5 * k, ink(), r.width() - 34.0 * k);
+            let label = elided(ui, &a.text, 14.5 * k, ink(), r.width() - 34.0 * k - thumb_w);
             p.galley(pos2(r.left() + 30.0 * k, r.center().y - label.size().y / 2.0), label, ink());
             if answering && resp.clicked() {
                 action = Some(if poll.multiple { Action::TogglePoll(m.id, a.option.clone()) } else { Action::Vote(m.id, vec![a.option.clone()]) });
@@ -265,7 +328,25 @@ impl App {
             hide_results: false,
             subscribers_only: false,
             channel,
+            media: None,
+            pics: vec![None, None],
         });
+    }
+
+    /// Hands the textures of a poll's pictures to the cards drawn this frame.
+    pub(super) fn publish_poll_pics(&self, poll: &PollInfo) {
+        let ids: Vec<i64> = poll.media.iter().chain(poll.answers.iter().filter_map(|a| a.media.as_ref())).map(|p| p.id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.ctx.data_mut(|d| d.insert_temp(pics_slot(), self.polls.pics.clone()));
+        if let Ok(mut map) = self.polls.pics.0.lock() {
+            for id in ids {
+                if let Some(t) = self.textures.get(&ImgKey::Page(id)) {
+                    map.insert(id, t.clone());
+                }
+            }
+        }
     }
 
     /// Votes, "View results" and "Add an answer" from a poll card.
@@ -471,6 +552,19 @@ impl App {
             if f.question.is_empty() && !q.has_focus() && !ui.memory(|m| m.focused().is_some()) {
                 q.request_focus();
             }
+            f.pics.resize(f.options.len(), None);
+            // One picture may go above the question.
+            let r = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover()).0;
+            let label = match &f.media {
+                Some(path) => {
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    lf!("Прибрати зображення: {name}", "Remove the picture: {name}")
+                }
+                None => l!("Додати зображення до питання", "Add a picture to the question").to_owned(),
+            };
+            if glass::button(ui, r, "poll-pic", &label, f.media.is_some(), true).clicked() {
+                f.media = if f.media.is_some() { None } else { pick_picture() };
+            }
             section_title(ui, if f.quiz { l!("Варіанти (позначте правильний)", "Answers (mark the correct one)") } else { l!("Варіанти відповіді", "Answers") });
             let n = f.options.len();
             for i in 0..n {
@@ -495,7 +589,14 @@ impl App {
                 // The trailing empty row is the "add an answer" row; the others can be removed.
                 let last = i + 1 == n;
                 if !last {
-                    field.max.x -= 40.0;
+                    field.max.x -= 76.0;
+                    // A picture for this answer.
+                    let img = Rect::from_center_size(pos2(row.right() - 54.0, row.center().y), vec2(32.0, 32.0));
+                    let has = f.pics.get(i).is_some_and(Option::is_some);
+                    let tip = if has { l!("Прибрати зображення", "Remove the picture") } else { l!("Додати зображення", "Add a picture") };
+                    if glass::icon_button(ui, img, ("poll-answer-pic", i), Icon::Image, has, true).on_hover_text(tip).clicked() {
+                        f.pics[i] = if has { None } else { pick_picture() };
+                    }
                     let x = Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), vec2(32.0, 32.0));
                     if glass::icon_button(ui, x, ("poll-remove", i), Icon::Close, false, n > 2).on_hover_text(l!("Прибрати", "Remove")).clicked() {
                         remove = Some(i);
@@ -554,6 +655,9 @@ impl App {
         });
         if let Some(i) = remove {
             f.options.remove(i);
+            if i < f.pics.len() {
+                f.pics.remove(i);
+            }
             f.correct = match f.correct {
                 Some(c) if c == i => None,
                 Some(c) if c > i => Some(c - 1),
@@ -592,6 +696,8 @@ impl App {
                 shuffle: f.shuffle,
                 hide_results: f.hide_results,
                 subscribers_only: f.subscribers_only && f.channel,
+                media: f.media.clone(),
+                option_media: f.filled().iter().map(|(i, _)| f.pics.get(*i).cloned().flatten()).collect(),
             };
             let peer = f.peer;
             self.polls.form = None;

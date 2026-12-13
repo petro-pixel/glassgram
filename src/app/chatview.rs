@@ -365,6 +365,8 @@ impl App {
             Action::Translate(id) => self.open_translate(peer, id),
             Action::Transcribe(id) => self.transcribe(peer, id),
             Action::Summary(id) => self.summary(peer, id),
+            Action::RateTranscript(id, good) => self.rate_transcript(peer, id, good),
+            Action::SummaryAs(id, lang, tone) => self.summary_as(peer, id, lang, tone),
             Action::Report(id) => self.start_report(peer, vec![id]),
             a @ (Action::StickerSet(_) | Action::FaveSticker(_) | Action::SaveGif(_)) => self.sticker_msg_action(peer, a),
             Action::SaveMusic(id) => self.music_save(peer, id),

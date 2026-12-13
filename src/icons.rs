@@ -100,6 +100,8 @@ pub enum Icon {
     Translate,
     /// AI summary.
     Sparkles,
+    ThumbsUp,
+    ThumbsDown,
     Poll,
     /// Checklist.
     Todo,
@@ -228,6 +230,8 @@ fn svg(icon: Icon) -> Option<&'static str> {
         Icon::Calendar => include_str!("../assets/icons/calendar.svg"),
         Icon::Translate => include_str!("../assets/icons/languages.svg"),
         Icon::Sparkles => include_str!("../assets/icons/sparkles.svg"),
+        Icon::ThumbsUp => include_str!("../assets/icons/thumbs-up.svg"),
+        Icon::ThumbsDown => include_str!("../assets/icons/thumbs-down.svg"),
         Icon::Poll => include_str!("../assets/icons/chart-bar.svg"),
         Icon::Chart => include_str!("../assets/icons/chart-line.svg"),
         Icon::Mail => include_str!("../assets/icons/mail.svg"),
@@ -419,6 +423,8 @@ pub fn name(icon: Icon) -> &'static str {
         Icon::Calendar => l!("Перейти до дати", "Jump to date"),
         Icon::Translate => l!("Перекласти", "Translate"),
         Icon::Sparkles => l!("Ефекти", "Effects"),
+        Icon::ThumbsUp => l!("Корисно", "Helpful"),
+        Icon::ThumbsDown => l!("Некорисно", "Not helpful"),
         Icon::Poll => l!("Опитування", "Poll"),
         Icon::Todo => l!("Список завдань", "Checklist"),
         Icon::Cake => l!("День народження", "Birthday"),

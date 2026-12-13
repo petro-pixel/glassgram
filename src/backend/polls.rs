@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use grammers_client::session::types::PeerId;
 use grammers_client::tl;
 
-use super::{Cmd, Ev, ReplyTo, SendOpts, Worker};
+use grammers_client::media::Photo;
+
+use super::{Cmd, DocLoc, Ev, ImgKey, Loader, PHOTO_PT, PollPic, ReplyTo, SendOpts, Worker};
 use crate::format;
 use crate::i18n::{l, lf};
 
@@ -36,6 +38,9 @@ pub struct NewPoll {
     pub hide_results: bool,
     /// Only channel subscribers may vote.
     pub subscribers_only: bool,
+    /// A picture above the question, and one per answer (parallel to `options`), as files.
+    pub media: Option<std::path::PathBuf>,
+    pub option_media: Vec<Option<std::path::PathBuf>>,
 }
 
 /// One vote in "View results".
@@ -81,6 +86,77 @@ fn voters(list: tl::enums::messages::VotesList) -> (Vec<PollVoter>, Option<Strin
         })
         .collect();
     (votes, list.next_offset)
+}
+
+/// The picture of a poll's or an answer's media: a photo, or the cover of a clip.
+pub(super) fn picture(m: &tl::enums::MessageMedia) -> Option<PollPic> {
+    match m {
+        tl::enums::MessageMedia::Photo(p) => match p.photo.as_ref()? {
+            tl::enums::Photo::Photo(photo) => Some(PollPic { id: photo.id, video: false }),
+            _ => None,
+        },
+        tl::enums::MessageMedia::Document(d) => match d.document.as_ref()? {
+            tl::enums::Document::Document(doc) if doc.thumbs.as_ref().is_some_and(|t| !t.is_empty()) => Some(PollPic { id: doc.id, video: true }),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The picture above a poll's question (`messageMediaPoll.attached_media`).
+pub(super) fn attached_media(m: &tl::enums::Message) -> Option<&tl::enums::MessageMedia> {
+    match m {
+        tl::enums::Message::Message(x) => match x.media.as_ref()? {
+            tl::enums::MessageMedia::Poll(p) => p.attached_media.as_ref(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl Loader {
+    /// Starts downloading the pictures of a poll and of its answers, under `ImgKey::Page(id)`.
+    pub(super) fn poll_pictures(&self, m: &grammers_client::message::Message) {
+        let Some(grammers_client::media::Media::Poll(p)) = m.media() else { return };
+        let answers = p.raw.answers.iter().filter_map(|a| match a {
+            tl::enums::PollAnswer::Answer(a) => a.media.as_ref(),
+            _ => None,
+        });
+        for media in attached_media(&m.raw).into_iter().chain(answers) {
+            let Some(pic) = picture(media) else { continue };
+            let file = format!("pp{}.jpg", pic.id);
+            match media {
+                tl::enums::MessageMedia::Photo(x) => {
+                    if let Some(photo) = &x.photo {
+                        self.page_photo(ImgKey::Page(pic.id), file, Photo::from_raw(photo.clone()));
+                    }
+                }
+                tl::enums::MessageMedia::Document(x) => {
+                    if let Some(tl::enums::Document::Document(doc)) = &x.document
+                        && let Some(thumb) = doc
+                            .thumbs
+                            .iter()
+                            .flatten()
+                            .filter_map(|t| match t {
+                                tl::enums::PhotoSize::Size(s) => Some((s.w, s.r#type.clone())),
+                                tl::enums::PhotoSize::Progressive(s) => Some((s.w, s.r#type.clone())),
+                                _ => None,
+                            })
+                            .max_by_key(|t| t.0)
+                    {
+                        self.fetch(ImgKey::Page(pic.id), file, PHOTO_PT, DocLoc { doc: doc.clone(), thumb: thumb.1 });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A picture from disk as the media of a poll or an answer.
+async fn upload(client: &grammers_client::Client, path: &std::path::Path) -> Result<tl::enums::InputMedia, String> {
+    let up = client.upload_file(path).await.map_err(|e| lf!("Не вдалося надіслати зображення: {e}", "Could not upload the picture: {e}"))?;
+    Ok(super::reply::photo(up, false))
 }
 
 fn text(s: &str) -> tl::enums::TextWithEntities {
@@ -153,6 +229,19 @@ impl Worker {
         } else {
             (None, None)
         };
+        // Pictures go up first, so a failure sends nothing.
+        let attached_media = match &poll.media {
+            Some(path) => Some(upload(&client, path).await?),
+            None => None,
+        };
+        let mut answers = Vec::new();
+        for (i, o) in poll.options.iter().enumerate() {
+            let media = match poll.option_media.get(i).and_then(Option::as_ref) {
+                Some(path) => Some(upload(&client, path).await?),
+                None => None,
+            };
+            answers.push(tl::types::InputPollAnswer { text: text(o.trim()), media }.into());
+        }
         let media = tl::types::InputMediaPoll {
             poll: tl::types::Poll {
                 id: 0,
@@ -167,7 +256,7 @@ impl Worker {
                 creator: false,
                 subscribers_only: poll.subscribers_only,
                 question: text(poll.question.trim()),
-                answers: poll.options.iter().map(|o| tl::types::InputPollAnswer { text: text(o.trim()), media: None }.into()).collect(),
+                answers,
                 close_period: poll.close_period,
                 close_date: None,
                 countries_iso2: None,
@@ -175,7 +264,7 @@ impl Worker {
             }
             .into(),
             correct_answers: poll.quiz.map(|i| vec![i as i32]),
-            attached_media: None,
+            attached_media,
             solution,
             solution_entities,
             solution_media: None,

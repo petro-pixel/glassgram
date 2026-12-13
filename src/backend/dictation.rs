@@ -37,7 +37,7 @@ impl Worker {
                 Ok(f) => match client.invoke(&tl::functions::messages::TranscribeAudioFile { file: f.raw }).await {
                     Ok(tl::enums::messages::TranscribedAudio::Audio(t)) => {
                         let trial = t.trial_remains_num.map(|n| (n, t.trial_remains_until_date.unwrap_or(0) as i64));
-                        Ok((t.transcription_id, Transcript { pending: t.pending, text: t.text, trial }))
+                        Ok((t.transcription_id, Transcript { pending: t.pending, text: t.text, id: t.transcription_id, trial }))
                     }
                     Err(e) => Err(dictation_error(&e)),
                 },
@@ -60,5 +60,5 @@ impl Worker {
 
 /// `updateTranscribedAudioFile`: more of a pending dictation, or all of it.
 pub(super) fn update_event(u: &tl::types::UpdateTranscribedAudioFile) -> Ev {
-    Ev::Dictated(Ok((u.transcription_id, Transcript { pending: u.pending, text: u.text.clone(), trial: None })))
+    Ev::Dictated(Ok((u.transcription_id, Transcript { pending: u.pending, text: u.text.clone(), id: u.transcription_id, trial: None })))
 }

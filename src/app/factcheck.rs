@@ -37,6 +37,15 @@ impl FactChecks {
     }
 }
 
+/// Names of countries by ISO code in the interface language, for "only for users from …"; the codes
+/// themselves until the list arrives (it is asked for with the next fact check pass).
+pub(super) fn country_names(ctx: &egui::Context, codes: &[String]) -> String {
+    let Some(shelf) = shelf(ctx) else { return codes.join(", ") };
+    let Ok(mut b) = shelf.0.lock() else { return codes.join(", ") };
+    b.countries_wanted |= b.countries.is_empty();
+    codes.iter().map(|c| b.countries.get(&c.to_uppercase()).cloned().unwrap_or_else(|| c.to_uppercase())).collect::<Vec<_>>().join(", ")
+}
+
 /// A fact check being written for a post.
 struct Editor {
     peer: PeerId,

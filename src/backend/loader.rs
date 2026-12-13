@@ -94,6 +94,9 @@ impl Loader {
     }
 
     pub(super) fn message_photo(&self, peer: PeerId, m: &Message) {
+        if matches!(m.media(), Some(Media::Poll(_))) {
+            return self.poll_pictures(m);
+        }
         if let (Some(Media::Sticker(_)), Some(doc)) = (m.media(), raw_document(m)) {
             return self.sticker(&doc);
         }

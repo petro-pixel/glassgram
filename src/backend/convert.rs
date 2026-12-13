@@ -295,7 +295,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
             _ => Vec::new(),
         },
         poll: match m.media() {
-            Some(Media::Poll(p)) => Some(poll_info(&p)),
+            Some(Media::Poll(p)) => Some(poll_info(&p, polls::attached_media(&m.raw))),
             _ => None,
         },
         todo: todo::todo_info(&m.raw, names),
@@ -335,6 +335,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         ttl: viewonce::ttl(&m.raw).map(|t| t.secs),
         as_channel: m.outgoing() && m.sender_id().is_some_and(|p| p.kind() != grammers_client::session::types::PeerKind::User),
         summary_lang: aitext::summary_lang(&m.raw),
+        transcript: None,
         call,
         factcheck: factcheck::of_message(&m.raw),
         rank: factcheck::rank(&m.raw),
@@ -595,7 +596,7 @@ pub(super) fn reaction_from_key(key: &str) -> tl::enums::Reaction {
     }
 }
 
-pub(super) fn poll_info(p: &grammers_client::media::Poll) -> PollInfo {
+pub(super) fn poll_info(p: &grammers_client::media::Poll, attached: Option<&tl::enums::MessageMedia>) -> PollInfo {
     let text = |t: &tl::enums::TextWithEntities| {
         let tl::enums::TextWithEntities::Entities(t) = t;
         t.text.clone()
@@ -615,6 +616,7 @@ pub(super) fn poll_info(p: &grammers_client::media::Poll) -> PollInfo {
                 voters: v.and_then(|v| v.voters).unwrap_or(0),
                 chosen: v.is_some_and(|v| v.chosen),
                 correct: v.is_some_and(|v| v.correct),
+                media: a.media.as_ref().and_then(polls::picture),
             }
         })
         .collect();
@@ -631,6 +633,8 @@ pub(super) fn poll_info(p: &grammers_client::media::Poll) -> PollInfo {
         hide_results: p.raw.hide_results_until_close,
         close_date: p.raw.close_date.map(i64::from),
         solution: p.raw_results.solution.clone().filter(|s| !s.is_empty()),
+        media: attached.and_then(polls::picture),
+        countries: p.raw.countries_iso2.clone().unwrap_or_default(),
     }
 }
 

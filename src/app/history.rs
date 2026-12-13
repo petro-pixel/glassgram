@@ -308,6 +308,9 @@ impl App {
         // In channels views replace ticks; in "Saved Messages" there is nobody to read.
         let ticks = |m: &Msg| (m.out && !matches!(chat.kind, ChatKind::Channel | ChatKind::Saved)).then_some(m.id <= chat.read_out);
         let mut action = None;
+        if let Some(poll) = &m.poll {
+            self.publish_poll_pics(poll);
+        }
         // In a forum, a "reply" to the topic root is just a message in the topic, no quote.
         let quoted = m.reply_quote.as_ref().map(|q| q.replace('\n', " "));
         let reply = m.reply_to.filter(|r| topic.is_none_or(|t| *r != t)).map(|id| match (&m.reply_elsewhere, msgs.iter().find(|x| x.id == id)) {

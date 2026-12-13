@@ -15,6 +15,8 @@ pub struct Transcript {
     /// The server is still working: the text may be partial, an update finishes it.
     pub pending: bool,
     pub text: String,
+    /// The server's id of the transcription, for rating it.
+    pub id: i64,
     /// Without Premium: free transcriptions left and when they come back (unix time).
     pub trial: Option<(i32, i64)>,
 }
@@ -41,6 +43,7 @@ impl Worker {
                         Ok(tl::enums::messages::TranscribedAudio::Audio(t)) => Ok(Transcript {
                             pending: t.pending,
                             text: t.text,
+                            id: t.transcription_id,
                             trial: t.trial_remains_num.map(|n| (n, t.trial_remains_until_date.unwrap_or(0) as i64)),
                         }),
                         Err(e) => Err(transcribe_error(&e)),
@@ -48,9 +51,19 @@ impl Worker {
                     out.send(Ev::Transcribed { peer, id, result });
                 });
             }
-            Cmd::Summarize { peer, id } => {
-                // No target language: the summary stays in the post's own language, as in Telegram Desktop.
-                let req = tl::functions::messages::SummarizeText { peer: self.peer_ref(peer)?.into(), id, to_lang: None, tone: None };
+            Cmd::RateTranscript { peer, id, transcription, good } => {
+                let req = tl::functions::messages::RateTranscribedAudio { peer: self.peer_ref(peer)?.into(), msg_id: id, transcription_id: transcription, good };
+                if let Some(c) = &self.out.cache {
+                    c.transcript_rated(peer, id, good);
+                }
+                tokio::spawn(async move {
+                    // A thumb is a courtesy: a failure isn't worth a toast.
+                    let _ = client.invoke(&req).await;
+                });
+            }
+            Cmd::Summarize { peer, id, to_lang, tone } => {
+                // No target language by default: the summary stays in the post's own language, as in Telegram Desktop.
+                let req = tl::functions::messages::SummarizeText { peer: self.peer_ref(peer)?.into(), id, to_lang, tone };
                 tokio::spawn(async move {
                     let result = match client.invoke(&req).await {
                         Ok(tl::enums::TextWithEntities::Entities(t)) => {
@@ -70,7 +83,7 @@ impl Worker {
 
 /// `updateTranscribedAudio`: finishes a pending transcription.
 pub(super) fn update_event(u: &tl::types::UpdateTranscribedAudio) -> Ev {
-    let t = Transcript { pending: u.pending, text: u.text.clone(), trial: None };
+    let t = Transcript { pending: u.pending, text: u.text.clone(), id: u.transcription_id, trial: None };
     Ev::Transcribed { peer: PeerId::from(&u.peer), id: u.msg_id, result: Ok(t) }
 }
 

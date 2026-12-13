@@ -618,8 +618,10 @@ pub enum Cmd {
     Dictate(PathBuf),
     /// The languages speech is recognised in, for this chat or in general.
     LoadDictationLangs(Option<PeerId>),
-    /// The AI summary of a long post.
-    Summarize { peer: PeerId, id: i32 },
+    /// A thumb under a finished transcription (`transcription` is the server's id of it).
+    RateTranscript { peer: PeerId, id: i32, transcription: i64, good: bool },
+    /// The AI summary of a long post, optionally in another language (code) or a built-in tone.
+    Summarize { peer: PeerId, id: i32, to_lang: Option<String>, tone: Option<String> },
     /// Rewrite a draft (markup) with AI; answered with `Ev::AiComposed`.
     AiCompose { draft: String, mode: AiMode },
     /// The tones the AI editor offers; answered with `Ev::AiTones`.
@@ -1534,7 +1536,7 @@ impl Worker {
                 self.chat_view_cmd(cmd).await
             }
             Cmd::Translate { peer, id, to } => self.translate(peer, id, to),
-            cmd @ (Cmd::Transcribe { .. } | Cmd::Summarize { .. }) => self.aitext_cmd(cmd).await,
+            cmd @ (Cmd::Transcribe { .. } | Cmd::RateTranscript { .. } | Cmd::Summarize { .. }) => self.aitext_cmd(cmd).await,
             cmd @ (Cmd::Dictate(_) | Cmd::LoadDictationLangs(_)) => self.dictation_cmd(cmd).await,
             cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,

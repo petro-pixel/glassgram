@@ -288,7 +288,9 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::Dictate(path) => dictation::dictate(app, &path),
         Cmd::LoadDictationLangs(peer) => dictation::langs(app, peer),
         Cmd::LoadBotPreviews(peer) => bot_previews::load(app, peer),
-        Cmd::Summarize { peer, id } => aitext::summarize(app, peer, id),
+        Cmd::Summarize { peer, id, to_lang, tone } => aitext::summarize(app, peer, id, to_lang, tone),
+        // Thumbs under a transcription: nothing to answer.
+        Cmd::RateTranscript { .. } => {}
         Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
         Cmd::LoadAiTones => aicompose::tones(app),
         Cmd::GiveawayInfo { peer, id } => giveaways::info(app, peer, id),
@@ -699,12 +701,19 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
             if let Some(m) = msgs.iter_mut().find(|m| m.id == DEMO_REACTED) {
                 m.reactions = vec![Reaction { emoji: "❤".into(), count: 1, mine: false }];
             }
-            let opt = |t: &str, v: i32, o: u8| PollOption { text: t.into(), option: vec![o], voters: v, chosen: false, correct: false };
+            let opt = |t: &str, v: i32, o: u8| PollOption { text: t.into(), option: vec![o], voters: v, ..PollOption::default() };
+            let pic = |id: i64| Some(crate::backend::PollPic { id, video: false });
             msgs.push(Msg {
                 id: 50,
                 poll: Some(PollInfo {
                     question: "When do we release?".into(),
-                    answers: vec![opt("On Friday", 4, 0), opt("Next week", 2, 1), opt("When it's ready 🦀", 5, 2)],
+                    answers: vec![
+                        opt("On Friday", 4, 0),
+                        PollOption { media: pic(9002), ..opt("Next week", 2, 1) },
+                        PollOption { media: pic(9003), ..opt("When it's ready 🦀", 5, 2) },
+                    ],
+                    media: pic(9001),
+                    countries: vec!["UA".into(), "PL".into()],
                     total: 11,
                     public: true,
                     open_answers: true,
@@ -755,7 +764,7 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
                 doc: 0,
             };
             msgs.push(Msg { id: 80, media: Some(media(MediaKind::Voice, 4.0, "", "")), ..base(22, "Olena") });
-            msgs.push(Msg { id: 81, media: Some(media(MediaKind::Voice, 3.0, "", "")), media_unread: true, ..base(22, "Olena") });
+            msgs.push(Msg { id: 81, media: Some(media(MediaKind::Voice, 3.0, "", "")), media_unread: true, transcript: Some(crate::backend::SavedTranscript { text: "Oh, and bring the charger, mine is dead.".into(), id: 7081, rated: None }), ..base(22, "Olena") });
             msgs.push(Msg { id: 82, media: music::info(82), ..base(23, "") });
             msgs.extend(music::messages(base(23, "Olena")));
             msgs.push(Msg {
