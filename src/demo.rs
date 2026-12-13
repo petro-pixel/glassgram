@@ -24,6 +24,7 @@ mod langpack;
 mod sendas;
 mod share;
 mod aitext;
+mod dictation;
 mod aicompose;
 mod factcheck;
 mod instant_view;
@@ -280,6 +281,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::OpenComments { .. } | Cmd::LoadTopics { .. } | Cmd::CreateTopic { .. } | Cmd::EditTopic { .. } | Cmd::OpenTopic { .. } | Cmd::ExportChat { .. } | Cmd::Download { .. } | Cmd::SetAutoDownload { .. } | Cmd::LoadPhoto { .. } | Cmd::StreamMedia { .. } | Cmd::LoadMedia { .. } | Cmd::Delete { .. } | Cmd::LoadOlder { .. } | Cmd::Logout { .. } | Cmd::Search { .. } | Cmd::LoadPinned { .. } | Cmd::PinMessage { .. } | Cmd::UnpinAll { .. } | Cmd::LoadUnreadMarks { .. } | Cmd::LoadSponsored { .. } | Cmd::ViewSponsored { .. } | Cmd::ClickSponsored { .. } | Cmd::BotWriteAccess { .. } | Cmd::SharePhone { .. } | Cmd::SetAdsEnabled { .. } | Cmd::ReportSponsored { .. } | Cmd::Translate { .. } | Cmd::JumpToDate { .. } | Cmd::LoadReadBy { .. } | Cmd::LoadChatInfo { .. } | Cmd::LoadMembers { .. } | Cmd::ReloadImages { .. } | Cmd::LoadMediaDays { .. } | Cmd::Report { .. } | Cmd::LoadSimilarChannels { .. } | Cmd::ExportInvite { .. } | Cmd::LoadShared { .. } | Cmd::SetNotify { .. } | Cmd::LeaveChat { .. } | Cmd::DeleteChat { .. } | Cmd::ClearHistory { .. } | Cmd::OpenChat { .. } | Cmd::Typing { .. }) => chat::handle(app, cmd),
         cmd @ (Cmd::LoadSessions { .. } | Cmd::TerminateSession { .. } | Cmd::TerminateOtherSessions { .. } | Cmd::LoadPrivacy { .. } | Cmd::SetPrivacy { .. } | Cmd::LoadNotifyExceptions { .. } | Cmd::SetNotifyDefault { .. } | Cmd::ResetNotify { .. } | Cmd::SetProxy { .. } | Cmd::CheckProxy { .. } | Cmd::LoadRingtones { .. } | Cmd::UploadRingtone { .. } | Cmd::DeleteRingtone { .. } | Cmd::LoadReactionNotify { .. } | Cmd::SetReactionNotify { .. } | Cmd::LoadProfile { .. } | Cmd::SaveProfile { .. } | Cmd::CheckUsername { .. } | Cmd::SetUsername { .. } | Cmd::SetProfilePhoto { .. } | Cmd::LoadGlobalPrivacy { .. } | Cmd::SetGlobalPrivacy { .. } | Cmd::LoadCacheUsage { .. } | Cmd::ClearCache { .. } | Cmd::TrimCache { .. } | Cmd::LoadCountries { .. } | Cmd::SendChangePhoneCode { .. } | Cmd::ChangePhone { .. } | Cmd::DeleteAccount { .. } | Cmd::LoadAccountTtl { .. } | Cmd::SetAccountTtl { .. } | Cmd::LoadDefaultTtl { .. } | Cmd::SetDefaultTtl { .. } | Cmd::SetHistoryTtl { .. } | Cmd::LoadWebsites { .. } | Cmd::LogoutWebsite { .. } | Cmd::LogoutAllWebsites { .. } | Cmd::LoadContentSettings { .. } | Cmd::SetSensitive { .. } | Cmd::SetBirthday { .. } | Cmd::ToggleUsername { .. } | Cmd::ReorderUsernames { .. }) => settings::handle(app, cmd),
         Cmd::Transcribe { peer, id } => aitext::transcribe(app, peer, id),
+        Cmd::Dictate(path) => dictation::dictate(app, &path),
         Cmd::Summarize { peer, id } => aitext::summarize(app, peer, id),
         Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
         Cmd::LoadAiTones => aicompose::tones(app),

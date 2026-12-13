@@ -5,7 +5,7 @@
 A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 
 <!-- progress -->
-**Roadmap progress: 78%** `████████████████░░░░` — 126 done, 39 partial, 21 to go ([ROADMAP.md](ROADMAP.md))
+**Roadmap progress: 78%** `████████████████░░░░` — 126 done, 40 partial, 20 to go ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
@@ -118,6 +118,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app.rs` | `App`: state, events (`push_event`), user actions (`apply`), the frame loop |
 | `src/app/history.rs`, `src/app/bubbles.rs` | The open chat: history, header, overlays; drawing bubbles, albums, media cards, reactions |
 | `src/app/composer.rs`, `src/app/recording.rs` | The message field: text, files, stickers, emoji, inline bots; voice and round video recording |
+| `src/app/dictation.rs`, `src/backend/dictation.rs` | Dictation: a recording turned into text for the field (`transcribeAudioFile`) |
 | `src/app/media.rs`, `src/app/dialogs.rs` | Audio player, video clips, photo viewer; export, forward, schedule boxes |
 | `src/app/videoplayer.rs` | Video player: seek bar, volume, speed, full screen, picture-in-picture |
 | `src/backend/stream.rs` | Streaming large videos: a local HTTP server (127.0.0.1) serving byte ranges fetched from Telegram on demand |
@@ -280,7 +281,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 - Playing a music file shows the player bar under the chat header: ⏮ / ⏭ — previous / next track (⏮ after 3 s restarts the track), the line along its bottom seeks, then volume, speed, repeat (playlist → track → off), shuffle and ✕ to close. The bar stays while you switch chats; the next track of the chat starts on its own. Clicking the title opens the playlist. A user's profile music is a row in their info: a click plays it.
 - The pencil on a photo in the "Send files" box opens the photo editor: "Crop" (drag the corners or edges, move the frame; rotate left, flip, aspect presets, the angle slider above the bar), "Draw" (brush, blur or eraser; colour, size, undo), "Text" (click the photo to add text, drag it to move; style, font, colour and size; the smile adds an emoji). Ctrl+Z — undo, Enter — done, Esc — cancel. The edited photo replaces the original in the box; the pencil again continues the same edit. GIFs and videos have the same pencil and a "Trim" tab (start, end, sound). While editing a sent photo, the pencil in the "Editing" bar opens it in the editor.
 - 🎤 (the "Send" button when the composer is empty) starts voice recording; ➤ sends, ■ stops for review, Esc cancels.
-- Right-click the microphone — record a video message (camera — in Settings or `GLASSGRAM_CAMERA`).
+- Right-click the microphone — record a video message (camera — in Settings or `GLASSGRAM_CAMERA`) or dictate: the speech comes back as text in the field.
 
 ## What's done and what's next
 

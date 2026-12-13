@@ -569,7 +569,8 @@ impl App {
         let send_mods = self.send_mods();
         self.format_keys(ui, l!("Повідомлення", "Message"));
         let marks = self.spell_marks();
-        let (resp, submitted, at) = glass::rich_area(ui, input, &mut self.draft, l!("Повідомлення", "Message"), send_mods, &marks);
+        let hint = if self.dictation.busy(peer) { l!("Розпізнавання мовлення…", "Recognising speech…") } else { l!("Повідомлення", "Message") };
+        let (resp, submitted, at) = glass::rich_area(ui, input, &mut self.draft, hint, send_mods, &marks);
         // The price of each message, by the field's right edge (the hint names the field, so it stays).
         if let Some(n) = chat.paid_stars {
             let at = pos2(input.right() - 14.0, input.bottom() - COMPOSER_H / 2.0);
@@ -608,14 +609,20 @@ impl App {
         let mut send = glass::icon_button(ui, send_btn, "send", icon, true, can_send || mic);
         if mic {
             send = send.on_hover_text(l!("Записати голосове (права кнопка — відеоповідомлення)", "Record voice (right click — video message)"));
-            let mut round = false;
+            let (mut round, mut dictate) = (false, false);
             send.context_menu(|ui| {
                 if glass::menu_button(ui, Icon::Video, l!("Записати відеоповідомлення", "Record video message")).clicked() {
                     round = true;
                 }
+                if glass::menu_button(ui, Icon::Text, l!("Диктувати текстом", "Dictate as text")).clicked() {
+                    dictate = true;
+                }
             });
             if round {
                 self.start_round(peer);
+            }
+            if dictate {
+                self.start_dictation(peer);
             }
         }
         if mic && send.clicked() {
@@ -759,7 +766,8 @@ impl App {
         }
         if self.rec.voice.is_some() {
             self.recording_bar(ui, input, now);
-            if glass::icon_button(ui, send_btn, "send", Icon::Send, true, true).on_hover_text(l!("Надіслати голосове", "Send voice message")).clicked() {
+            let (icon, tip) = if self.dictation.recording { (Icon::Check, l!("Перетворити на текст", "Turn into text")) } else { (Icon::Send, l!("Надіслати голосове", "Send voice message")) };
+            if glass::icon_button(ui, send_btn, "send", icon, true, true).on_hover_text(tip).clicked() {
                 self.send_recording();
             }
             self.chat_overlays(ui, peer, rect, header, above);

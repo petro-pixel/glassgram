@@ -33,6 +33,7 @@ use crate::i18n::{l, lf, lp};
 mod chatview;
 mod suggest;
 mod info;
+mod dictation;
 mod hotkeys;
 mod a11y;
 mod richtext;
@@ -558,6 +559,8 @@ pub struct App {
     playback: media::Playback,
     /// Voice and round video recording: what is being recorded, a draft waiting to be sent.
     rec: recording::Recording,
+    /// Speech turned into text for the message field.
+    dictation: dictation::Dictation,
     tray: Option<tray::TrayHandle>,
     tray_rx: mpsc::Receiver<TrayEv>,
     /// "Quit" in the tray: the window really closes instead of hiding to the tray.
@@ -881,6 +884,7 @@ impl App {
                 round_seen: 0,
                 available: recorder::available(),
             },
+            dictation: Default::default(),
             tray,
             tray_rx,
             quitting: false,
@@ -1215,6 +1219,7 @@ impl App {
             Ev::MediaDays { peer, days } => self.media_days(peer, days),
             Ev::Translated { peer, id, to, result } => self.translated(peer, id, to, result),
             Ev::Transcribed { peer, id, result } => self.on_transcribed(peer, id, result),
+            Ev::Dictated(result) => self.on_dictated(result),
             Ev::Summarized { peer, id, result } => self.on_summarized(peer, id, result),
             Ev::AiComposed { draft, mode, result } => self.on_ai_composed(draft, mode, result),
             Ev::AiTones(tones) => self.on_ai_tones(tones),

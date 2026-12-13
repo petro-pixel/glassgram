@@ -300,7 +300,7 @@ impl App {
 }
 
 /// Without Premium the server counts free transcriptions: how many are left, or when more come.
-fn trial_note(left: i32, until: i64) -> String {
+pub(super) fn trial_note(left: i32, until: i64) -> String {
     if left > 0 || until <= 0 {
         return lp!(
             left,

@@ -31,6 +31,7 @@ impl App {
     }
 
     pub(super) fn cancel_recording(&mut self) {
+        self.dictation.recording = false;
         if let Some((_, r)) = self.rec.voice.take() {
             r.cancel();
         }
@@ -140,6 +141,9 @@ impl App {
 
     /// Send the recording: straight from recording mode or from preview playback.
     pub(super) fn send_recording(&mut self) {
+        if self.dictation.recording {
+            return self.finish_dictation();
+        }
         let next = match self.rec.draft.take() {
             Some(d) => Some(d),
             None => self.finish_recording(),
@@ -164,13 +168,15 @@ impl App {
         glass::glass(&p, input, Glass::tinted(COMPOSER_H / 2.0, glass::chrome(), 110).with_shadow().frosted(0.96));
         // ■ stops and lets you listen before sending.
         let stop = Rect::from_center_size(pos2(input.left() + 25.0, input.center().y), vec2(36.0, 36.0));
-        let stop_clicked = glass::icon_button(ui, stop, "rec-stop", Icon::Stop, false, true).on_hover_text(l!("Зупинити й прослухати", "Stop and listen")).clicked();
+        let stop_tip = if self.dictation.recording { l!("Зупинити й перетворити на текст", "Stop and turn into text") } else { l!("Зупинити й прослухати", "Stop and listen") };
+        let stop_clicked = glass::icon_button(ui, stop, "rec-stop", Icon::Stop, false, true).on_hover_text(stop_tip).clicked();
         let pulse = 0.55 + 0.45 * (now * 4.0).sin().abs() as f32;
         let dot = pos2(stop.right() + 16.0, input.center().y);
         p.circle_filled(dot, 6.0, rgba(Color32::from_rgb(255, 80, 90), (255.0 * pulse) as u8));
         let time = format!("{},{}", player::clock(rec.elapsed()), (rec.elapsed().fract() * 10.0) as u32);
         p.text(pos2(dot.x + 16.0, dot.y), Align2::LEFT_CENTER, time, FontId::proportional(15.0), ink());
-        let hint = p.layout_no_wrap(l!("Esc — скасувати", "Esc — cancel").into(), FontId::proportional(12.5), ink_dim());
+        let hint = if self.dictation.recording { l!("Диктування · Esc — скасувати", "Dictation · Esc — cancel") } else { l!("Esc — скасувати", "Esc — cancel") };
+        let hint = p.layout_no_wrap(hint.into(), FontId::proportional(12.5), ink_dim());
         let hint_x = input.right() - hint.size().x - 20.0;
         p.galley(pos2(hint_x, input.center().y - hint.size().y / 2.0), hint, ink_dim());
         // Level over the last seconds: bars from right to left, the newest on the right.
@@ -182,7 +188,9 @@ impl App {
             let x = wave.right() - k as f32 * 4.0 - 2.4;
             p.rect_filled(Rect::from_min_max(pos2(x, wave.center().y - h / 2.0), pos2(x + 2.4, wave.center().y + h / 2.0)), 1.2, rgba(ink(), 200));
         }
-        if stop_clicked {
+        if stop_clicked && self.dictation.recording {
+            self.finish_dictation();
+        } else if stop_clicked {
             self.rec.draft = self.finish_recording();
         }
     }
