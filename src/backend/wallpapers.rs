@@ -173,7 +173,13 @@ fn theme_of(theme: tl::enums::ChatTheme, docs: &mut HashMap<i64, tl::types::Docu
 impl Worker {
     pub(super) async fn wallpapers_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
         let client = self.client()?;
-        let failed = |e: &dyn std::fmt::Display| lf!("Фон чату: {e}", "Chat background: {e}");
+        let failed = |e: &dyn std::fmt::Display| {
+            // "For both" is Premium: the server's code alone would read as a fault.
+            if e.to_string().contains("PREMIUM_ACCOUNT_REQUIRED") {
+                return l!("Фон для обох доступний з Telegram Premium", "Setting a wallpaper for both needs Telegram Premium").to_owned();
+            }
+            lf!("Фон чату: {e}", "Chat background: {e}")
+        };
         match cmd {
             Cmd::LoadWallPapers => {
                 let tl::enums::account::WallPapers::Papers(r) = client.invoke(&tl::functions::account::GetWallPapers { hash: 0 }).await.map_err(|e| failed(&e))? else {
