@@ -49,7 +49,7 @@ fn reaction_text(r: &tl::enums::Reaction) -> Option<String> {
 
 impl Worker {
     /// Our own profile may be missing from the known chats: Telegram takes `inputPeerSelf` for it.
-    async fn story_peer(&self, client: &Client, peer: PeerId) -> Result<tl::enums::InputPeer, String> {
+    pub(super) async fn story_peer(&self, client: &Client, peer: PeerId) -> Result<tl::enums::InputPeer, String> {
         if let Ok(r) = self.peer_ref(peer) {
             return Ok(r.into());
         }

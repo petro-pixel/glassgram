@@ -75,6 +75,28 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             app.push_event(Ev::UploadDone(d.upload));
             app.push_event(Ev::StoryPosted { peer: Some(owner), story: Some(story) });
         }
+        Cmd::EditStory { peer, id, caption } => {
+            let (text, _) = crate::format::parse(caption.trim());
+            POSTED.with_borrow_mut(|p| {
+                if let Some((s, _)) = p.iter_mut().filter(|(c, _)| c.id == peer).flat_map(|(_, l)| l.iter_mut()).find(|(s, _)| s.id == id) {
+                    s.caption = text.clone();
+                }
+            });
+            app.push_event(Ev::StoryEdited { peer, id, caption: text });
+        }
+        Cmd::DeleteStory { peer, id } => {
+            POSTED.with_borrow_mut(|p| {
+                for (c, l) in p.iter_mut() {
+                    if c.id == peer {
+                        l.retain(|(s, _)| s.id != id);
+                    }
+                }
+                p.retain(|(_, l)| !l.is_empty());
+            });
+            app.push_event(Ev::StoryDeleted { peer, id });
+        }
+        // The demo "uploads" in one go: nothing to stop.
+        Cmd::CancelStoryUpload(_) => {}
         Cmd::LoadPeerStories(peer) => {
             let stories = POSTED.with_borrow(|p| p.iter().find(|(c, _)| c.id == peer).map(|(_, l)| l.iter().map(|(s, _)| s.clone()).collect()).unwrap_or_default());
             app.push_event(Ev::PeerStories { peer, stories, max_read: 0 });

@@ -1075,7 +1075,7 @@ impl App {
             Ev::PeerStories { peer, stories, max_read } => self.on_peer_stories(peer, stories, max_read),
             Ev::StoryVideo { peer, id, path } => self.on_story_video(peer, id, path),
             ev @ (Ev::ProfileStories { .. } | Ev::StoryAlbums { .. } | Ev::StoryViewers { .. }) => self.profile_stories_event(ev),
-            ev @ (Ev::StoryTargets(_) | Ev::StoryCanPost { .. } | Ev::StoryPosted { .. } | Ev::StoryPostFailed(_) | Ev::StoryChanged(_)) => self.story_post_event(ev),
+            ev @ (Ev::StoryTargets(_) | Ev::StoryCanPost { .. } | Ev::StoryPosted { .. } | Ev::StoryPostFailed(_) | Ev::StoryDeleted { .. } | Ev::StoryEdited { .. } | Ev::StoryChanged(_)) => self.story_post_event(ev),
             Ev::SavedHistory { source, msgs, older } => self.on_saved_history(source, msgs, older),
             Ev::SavedTags(tags) => self.on_saved_tags(tags),
             Ev::FolderTags(on) => self.folder_meta.tags = on,

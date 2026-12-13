@@ -138,7 +138,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/chatsearch.rs` | In-chat search panel: type and sender filters, results |
 | `src/app/searchtabs.rs`, `src/backend/searchtabs.rs` | Global search tabs: channels, apps (popular mini app bots), public posts, media |
 | `src/app/stories.rs`, `src/backend/stories.rs` | Stories: strip above the chat list and the viewer (video with sound, replies, reactions, stealth mode) |
-| `src/app/story_post.rs`, `src/backend/story_post.rs` | Posting a story: "+" in the strip, the box with preview, caption, privacy, duration, profile and channel choice |
+| `src/app/story_post.rs`, `src/backend/story_post.rs` | Posting a story: "+" in the strip, the box with preview, caption, privacy with exceptions, albums, duration, profile and channel choice, the photo editor, editing and deleting our stories |
 | `src/app/profile_stories.rs`, `src/backend/profile_stories.rs` | Stories in profiles: the pinned grid with album chips in chat info, Settings → My Stories with the archive, views and the viewers list of our own stories (read only) |
 | `src/app/confirm.rs` | "Open this link?" for hidden links and "Run this file?" for received programs |
 | `src/app/gifts.rs`, `src/backend/gifts.rs` | "Gifts" tab in a profile |
