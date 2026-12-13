@@ -507,6 +507,7 @@ pub(super) fn media_info(m: &Message) -> Option<MediaInfo> {
         performer: String::new(),
         waveform: Vec::new(),
         bytes: doc.size.max(0) as u64,
+        doc: doc.id,
     };
     let mut kind = None;
     let animated = doc.attributes.iter().any(|a| matches!(a, tl::enums::DocumentAttribute::Animated));

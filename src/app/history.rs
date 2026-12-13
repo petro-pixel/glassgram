@@ -341,7 +341,7 @@ impl App {
             revealed,
             picking: !self.picked.is_empty(),
             picked: self.picked.contains(&m.id),
-            play: if m.media.is_some() { self.play_view(peer, m.id) } else { PlayView::default() },
+            play: if m.media.is_some() { PlayView { saved: self.music_saved(m), ..self.play_view(peer, m.id) } } else { PlayView::default() },
             ticks: ticks(m).filter(|_| m.id > 0),
             chat: Some(chat),
             pending: self.pending_state(m.id),

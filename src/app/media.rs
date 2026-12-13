@@ -30,7 +30,7 @@ impl App {
         }
         let Some(info) = self.find(peer, id).and_then(|m| m.media.clone()) else { return };
         // Music goes to the player bar, with the chat's music as its queue.
-        if info.kind == MediaKind::Audio {
+        if matches!(info.kind, MediaKind::Audio | MediaKind::Voice) {
             self.music_begin(peer, id);
         }
         // Videos open in the player, as in Telegram Desktop.
@@ -82,14 +82,16 @@ impl App {
             progress: if current { self.playback.player.progress() } else { 0.0 },
             position: if current { self.playback.player.position() } else { 0.0 },
             speed: self.playback.player.speed,
+            saved: false,
         }
     }
 
     /// After a music track, the next one in the queue; after a voice message, the next voice
     /// message not listened to yet in the same chat, as in Telegram Desktop.
     pub(super) fn poll_player(&mut self) {
+        self.music_tick();
         let Some((peer, id)) = self.playback.player.poll() else { return };
-        if self.music.current == Some((peer, id)) {
+        if self.music.current == Some((peer, id)) && !self.music.voice {
             self.music_next(true);
             return;
         }

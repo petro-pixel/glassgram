@@ -151,7 +151,7 @@ pub(super) fn big_emoji_bubble(ui: &mut Ui, m: &Msg, count: usize, look: Look) -
     if !m.reactions.is_empty() {
         action = reaction_chips(ui, m.id, &m.reactions, r.left(), m.out, r.right());
     }
-    resp.context_menu(|ui| message_menu(ui, m, look.chat, &mut action));
+    resp.context_menu(|ui| message_menu(ui, m, look.chat, look.play.saved, &mut action));
     if resp.double_clicked() {
         action = Some(Action::Reply(m.id));
     }

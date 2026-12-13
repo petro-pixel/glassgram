@@ -230,6 +230,7 @@ impl App {
         let player = &mut self.playback.player;
         if !s.started {
             s.started = true;
+            player.use_mode(None);
             player.play(key.0, key.1, &path, s.duration);
         }
         let owns = player.is(key.0, key.1);

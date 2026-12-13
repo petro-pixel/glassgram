@@ -143,7 +143,7 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             }
         }
         Cmd::SendSticker { peer, doc, reply_to, send_as } if GIFS.contains(&doc) => {
-            let gif = MediaInfo { kind: MediaKind::Gif, duration: 3.0, size: (160, 120), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0 };
+            let gif = MediaInfo { kind: MediaKind::Gif, duration: 3.0, size: (160, 120), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0, doc: 0 };
             let m = Msg { media: Some(gif), ..super::sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply_to), send_as) };
             let id = m.id;
             app.push_event(Ev::NewMsg(m));

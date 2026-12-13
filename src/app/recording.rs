@@ -213,6 +213,7 @@ impl App {
             if play.current {
                 if play.playing { self.playback.player.pause() } else { self.playback.player.resume() }
             } else {
+                self.playback.player.use_mode(None);
                 self.playback.player.play(peer, PREVIEW_ID, &path, duration);
             }
         }

@@ -260,6 +260,8 @@ enum Action {
     /// Add a sticker or photo from a message to one of our own sets.
     AddToStickerSet(i32),
     SaveGif(i32),
+    /// Add the music file to our profile music, or remove it.
+    SaveMusic(i32),
     /// Play the message's effect again (a click on its badge).
     Effect(i32),
     /// Open the Instant View of the message's link preview.
@@ -325,6 +327,8 @@ struct PlayView {
     progress: f32,
     position: f64,
     speed: f32,
+    /// A music file that is in our profile music.
+    saved: bool,
 }
 
 /// A file being sent right now.
@@ -778,6 +782,7 @@ impl App {
             }
             app.push_event(Ev::Outbox(demo::outbox()));
             app.session_extras = true;
+            app.send(Cmd::LoadSavedMusicIds);
             app.send(Cmd::LoadBirthdays);
             app.send(Cmd::LoadStories);
             app.send(Cmd::LoadPeerColors);
@@ -875,7 +880,12 @@ impl App {
             picked_tx,
             picked_rx,
             playback: media::Playback {
-                player: Player::new(),
+                player: {
+                    let mut p = Player::new();
+                    p.speeds = [settings.voice_speed, settings.music_speed];
+                    p.volume = settings.volume;
+                    p
+                },
                 available: player::available(),
                 files: HashMap::new(),
                 wanted: HashMap::new(),
@@ -1058,7 +1068,7 @@ impl App {
             ev @ (Ev::Stickers(..) | Ev::StickerSet(..) | Ev::StickerSetChanged(..) | Ev::FoundStickerSets { .. } | Ev::FavedStickers(..) | Ev::SavedGifs(..)) => self.stickers_event(ev),
             Ev::OwnStickers(ev) => self.own_stickers_event(ev),
             ev @ (Ev::MediaReady { .. } | Ev::Listened { .. }) => self.media_event(ev),
-            ev @ (Ev::Music { .. } | Ev::SavedMusic { .. }) => self.music_event(ev),
+            ev @ (Ev::Music { .. } | Ev::SavedMusic { .. } | Ev::SavedMusicIds(_)) => self.music_event(ev),
             Ev::MediaStream { peer, id, url } => self.on_media_stream(peer, id, url),
             ev @ Ev::Comments { .. } => self.comments_event(ev),
             ev @ (Ev::Topics { .. } | Ev::TopicHistory { .. } | Ev::TopicEdited { .. }) => self.forum_event(ev),
@@ -1585,7 +1595,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
+            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
         }
     }
 
