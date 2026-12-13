@@ -98,7 +98,10 @@ impl App {
             let w = ui.available_width();
             let (row, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
             let switch_at = pos2(row.right() - 32.0, row.center().y);
-            let on_switch = resp.hover_pos().is_some_and(|p| (p - switch_at).length() < 24.0);
+            // Enter or Space on the focused row flips its switch: the keyboard has no pointer to aim.
+            let by_key = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+            let on_switch = by_key || resp.hover_pos().is_some_and(|p| (p - switch_at).length() < 24.0);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, state.is_some(), state.is_some_and(|s| !s.muted()), scope_title(scope)));
             let p = ui.painter().clone();
             if resp.hovered() {
                 p.rect_filled(row, 14.0, glass::veil(16));

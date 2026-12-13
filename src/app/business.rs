@@ -227,6 +227,7 @@ fn feature_row(ui: &mut Ui, icon: Icon, title: &str, about: &str, chevron: bool)
 /// A row with a label and an on/off switch; returns whether it was clicked.
 pub(super) fn toggle_row(ui: &mut Ui, label: &str, on: bool, enabled: bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), if enabled { Sense::click() } else { Sense::hover() });
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, label));
     let p = ui.painter();
     if enabled && resp.hovered() {
         p.rect_filled(r, 12.0, glass::veil(14));

@@ -401,7 +401,7 @@ struct FolderEdit {
 }
 
 /// Settings pages: the main list and the sections as in Telegram Desktop.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum SettingsTab {
     Main,
     Account,

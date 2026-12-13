@@ -147,8 +147,22 @@ const SECTIONS: [SettingsTab; 11] = [
 ];
 
 /// Row of the section list: icon, title and a chevron.
+/// A category's row, by a fixed id so focus can come back to it from its page.
+fn nav_id(tab: SettingsTab) -> egui::Id {
+    egui::Id::unique(("settings-nav", tab))
+}
+
 fn nav_row(ui: &mut Ui, tab: SettingsTab, value: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    let r = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover()).0;
+    let resp = ui.interact(r, nav_id(tab), Sense::click());
+    // Screen readers: the category and what it shows on the right (language, devices, Stars).
+    resp.widget_info(|| {
+        let name = if value.is_empty() { tab.title().to_owned() } else { format!("{}, {value}", tab.title()) };
+        egui::WidgetInfo::labeled(egui::Role::Button, true, name)
+    });
+    if resp.gained_focus() && glass::keyboard() {
+        resp.scroll_to_me(None);
+    }
     let p = ui.painter();
     if resp.hovered() {
         p.rect_filled(r, 14.0, glass::veil(16));
@@ -169,7 +183,10 @@ pub(super) fn choice<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, 
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for (k, (v, label)) in options.iter().enumerate() {
             let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-            if glass::button(ui, r, (id, k), label, *value == *v, true).clicked() {
+            let resp = glass::button(ui, r, (id, k), label, *value == *v, true);
+            // Read out as one of a group, with the picked one marked.
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, *value == *v, *label));
+            if resp.clicked() {
                 *value = *v;
             }
         }
@@ -284,7 +301,9 @@ impl App {
         let avatar = self.profile.id.and_then(|id| self.textures.get(&ImgKey::Avatar(id)));
         let s = &mut self.settings;
         egui::ScrollArea::vertical().id_salt("settings-main").auto_shrink(false).show(ui, |ui| {
-            let (card, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 76.0), Sense::click());
+            let card = ui.allocate_exact_size(vec2(ui.available_width(), 76.0), Sense::hover()).0;
+            let resp = ui.interact(card, nav_id(SettingsTab::Account), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lf!("Мій акаунт: {name}", "My account: {name}")));
             let p = ui.painter();
             if resp.hovered() {
                 p.rect_filled(card, 18.0, glass::veil(16));
@@ -673,14 +692,19 @@ impl App {
         let tab = self.settings_tab;
         // Sections open as pages with a back button, as in Telegram Desktop.
         let mut back = false;
+        let mut back_id = None;
         let title_x = if tab == SettingsTab::Main {
             inner.left() + 4.0
         } else {
             let b = Rect::from_min_size(pos2(inner.left() - 4.0, inner.top() - 4.0), vec2(32.0, 32.0));
-            back = glass::icon_button(ui, b, "settings-back", Icon::ChevronLeft, false, true).on_hover_text(l!("Назад", "Back")).clicked();
+            let resp = glass::icon_button(ui, b, "settings-back", Icon::ChevronLeft, false, true).on_hover_text(l!("Назад", "Back"));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, l!("Назад", "Back")));
+            back = resp.clicked();
+            back_id = Some(resp.id);
             inner.left() + 38.0
         };
-        ui.painter().text(pos2(title_x, inner.top() + 12.0), Align2::LEFT_CENTER, self.settings_title(), FontId::proportional(17.0), ink());
+        let title = ui.painter().text(pos2(title_x, inner.top() + 12.0), Align2::LEFT_CENTER, self.settings_title(), FontId::proportional(17.0), ink());
+        super::a11y::title(ui, title, "settings", &self.settings_title());
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));
         let done = glass::icon_button(ui, close, "settings-close", Icon::Close, false, true).clicked();
         let before = self.settings.clone();
@@ -689,6 +713,7 @@ impl App {
         let mut child = ui.new_child(UiBuilder::new().max_rect(body));
         child.set_clip_rect(body);
         self.settings_page(&mut child, tab);
+        settings_focus(ui, tab, back_id);
         if self.settings != before {
             self.settings.save();
             if self.settings.lang != before.lang {
@@ -892,3 +917,26 @@ mod tests {
     }
 
 }
+
+/// Keyboard focus between pages: a page opened from the keyboard starts on Back, and going back
+/// lands on the category it came from (or the first one when Settings opens).
+fn settings_focus(ui: &Ui, tab: SettingsTab, back: Option<egui::Id>) {
+    let key = egui::Id::unique("settings-shown-tab");
+    let frame = ui.ctx().cumulative_frame_nr();
+    // Not drawn last frame: Settings has just opened, whatever closed it before.
+    let shown = ui.data(|d| d.get_temp::<(SettingsTab, u64)>(key)).filter(|(_, f)| f + 1 >= frame).map(|(t, _)| t);
+    ui.data_mut(|d| d.insert_temp(key, (tab, frame)));
+    if shown == Some(tab) || !glass::keyboard() {
+        return;
+    }
+    // A page starts on its Back button, the first control in Tab order; Tab goes on into the page.
+    let target = match (shown, tab) {
+        (Some(from), SettingsTab::Main) if from != SettingsTab::Main => Some(nav_id(from)),
+        (None, SettingsTab::Main) => Some(nav_id(SettingsTab::Account)),
+        _ => back,
+    };
+    if let Some(id) = target {
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+}
+
