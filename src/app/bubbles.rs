@@ -43,6 +43,7 @@ pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, action
     if let Some(c) = chat {
         chatview::pin_menu(ui, m, c, action);
     }
+    factcheck::menu(ui, m, chat, action);
     if !protected && (m.photo || m.file.is_some() || m.media.is_some()) && glass::menu_button(ui, Icon::Download, l!("Завантажити", "Download")).clicked() {
         *action = Some(Action::Download(m.id));
     }

@@ -192,7 +192,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/aicompose.rs`, `src/backend/aicompose.rs` | AI editor of the draft: proofread, emoji, translate, tones (`composeMessageWithAI`, `aicompose.getTones`) |
 | `src/app/giveaways.rs`, `src/backend/giveaways.rs` | Giveaway and results cards, "About the giveaway" (`payments.getGiveawayInfo`) |
 | `src/app/ephemeral.rs`, `src/backend/ephemeral.rs` | Bot replies only you see (ephemeral messages): cards over the chat bottom, their buttons |
-| `src/app/factcheck.rs`, `src/backend/factcheck.rs` | Fact checks under messages (`getFactCheck` for shown `need_check` messages, folding), member tags by author names |
+| `src/app/factcheck.rs`, `src/backend/factcheck.rs` | Fact checks under messages (`getFactCheck` for shown `need_check` messages, folding, country names, kept in the cache), adding and editing them for checkers (`editFactCheck` / `deleteFactCheck`), member tags by author names |
 | `src/app/calendar.rs` | "Jump to date" calendar over the chat (the request is `Cmd::JumpToDate` in `src/backend/chatview.rs`) |
 | `src/app/notify.rs`, `src/backend/notify.rs` | Notifications for chats: private / groups / channels defaults, exceptions, resolving a chat's mute state from its category |
 | `src/app/alerts.rs` | Message notifications: "Reply" and "Mark as read" buttons, a click opens the chat, one notification per chat with a counter (Linux) |

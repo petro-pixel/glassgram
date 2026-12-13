@@ -597,6 +597,10 @@ pub enum Cmd {
     LoadAiTones,
     /// Fresh fact checks of shown messages marked `need_check`, at most `FACT_CHECK_BATCH` ids.
     LoadFactChecks { peer: PeerId, ids: Vec<i32> },
+    /// Whether we are a fact checker (`can_edit_factcheck` in the app config); `Ev::FactCheckRights`.
+    LoadFactCheckRights,
+    /// Add or change a message's fact check (markup); an empty text removes it.
+    EditFactCheck { peer: PeerId, id: i32, text: String },
     /// Whether the chat's full info lets us offer whole-chat translation; answered with `Ev::TranslationOffer`.
     LoadTranslationOffer(PeerId),
     /// Translate several messages at once (whole-chat translation), at most `TRANSLATE_BATCH` ids.
@@ -1056,6 +1060,8 @@ pub enum Ev {
     GiveawayInfo { peer: PeerId, id: i32, result: Result<String, String> },
     /// Fact checks by message id, from `messages.getFactCheck`.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
+    /// We may add fact checks to channel posts, up to `limit` characters.
+    FactCheckRights { can_edit: bool, limit: usize },
     /// `translations_disabled` from the chat's full info, inverted.
     TranslationOffer { peer: PeerId, offered: bool },
     /// Translations of `ids` in order (id, text, spans), or the server's error for the whole batch.
@@ -1482,7 +1488,7 @@ impl Worker {
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
-            cmd @ Cmd::LoadFactChecks { .. } => self.factcheck_cmd(cmd).await,
+            cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. }) => self.factcheck_cmd(cmd).await,
             cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TogglePeerTranslations { .. }) => self.translate_cmd(cmd).await,
             cmd @ (Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::StopPoll { .. }) => self.polls_cmd(cmd).await,
             cmd @ (Cmd::SendTodo { .. } | Cmd::ToggleTodo { .. } | Cmd::AppendTodo { .. }) => self.todo_cmd(cmd).await,

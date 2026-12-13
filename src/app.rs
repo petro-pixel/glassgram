@@ -268,6 +268,8 @@ enum Action {
     Game(i32),
     /// "Learn more" about the message's giveaway.
     Giveaway(i32),
+    /// Add or change a channel post's fact check (checkers only).
+    FactCheck(i32),
 }
 
 /// What is being scheduled: a draft from the input field or an already scheduled message (time change).
@@ -1235,6 +1237,7 @@ impl App {
             Ev::CommunityEdited(result) => self.on_community_edited(result),
             Ev::EphemeralGone { peer, ids } => self.on_ephemeral_gone(peer, ids),
             Ev::FactChecks { peer, checks } => self.on_fact_checks(peer, checks),
+            Ev::FactCheckRights { can_edit, limit } => self.on_fact_check_rights(can_edit, limit),
             Ev::InstantView { url, result } => self.on_instant_view(url, result),
             ev @ (Ev::TranslationOffer { .. } | Ev::TranslatedMany { .. }) => self.chat_translate_event(ev),
             ev @ (Ev::WebAppOpened(_) | Ev::BotMenuApp { .. } | Ev::WebAppMethodResult { .. } | Ev::BotWriteAccess { .. } | Ev::PhoneShared { .. }) => self.web_app_event(ev),
@@ -1572,7 +1575,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) => {}
+            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
         }
     }
 
@@ -1797,6 +1800,7 @@ impl eframe::App for App {
         self.url_auth_view(ui);
         self.contact_form_view(ui);
         self.polls_view(ui);
+        self.fact_check_view(ui);
         self.share_view(ui);
         self.todo_view(ui);
         self.send_box_view(ui);

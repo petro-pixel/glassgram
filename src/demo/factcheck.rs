@@ -1,11 +1,13 @@
 //! Demo fact checks and member tags: a "Tech News" post marked `need_check` gets its fact check
-//! once shown, and the people in "Rust Team" carry member tags.
+//! once shown, we are a fact checker (so posts offer "Add fact check"), and the people in
+//! "Rust Team" carry member tags.
 
 use grammers_client::session::types::PeerId;
 
 use crate::app::App;
-use crate::backend::{Ev, FactCheck, Msg};
+use crate::backend::{Cmd, Ev, FactCheck, Msg};
 use crate::format;
+use crate::i18n::l;
 
 /// The channel post with a fact check.
 const POST: i32 = 41;
@@ -32,7 +34,24 @@ pub(super) fn extras(chat: i64, msgs: &mut Vec<Msg>, base: impl Fn(i32, &str) ->
     }
 }
 
-pub(super) fn answer(app: &mut App, peer: PeerId, ids: Vec<i32>) {
+pub(super) fn handle(app: &mut App, cmd: Cmd) {
+    match cmd {
+        Cmd::LoadFactChecks { peer, ids } => answer(app, peer, ids),
+        Cmd::LoadFactCheckRights => app.push_event(Ev::FactCheckRights { can_edit: true, limit: 1024 }),
+        Cmd::EditFactCheck { peer, id, text } => {
+            let (text, entities) = format::parse(text.trim());
+            let removed = text.is_empty();
+            let spans = format::from_entities(&text, &entities, 0);
+            let check = FactCheck { need_check: false, country: if removed { String::new() } else { "ua".into() }, text, spans };
+            let note = if removed { l!("Перевірку фактів видалено.", "Fact check removed.") } else { l!("Перевірку фактів збережено.", "Fact check saved.") };
+            app.push_event(Ev::Notice(note.into()));
+            app.push_event(Ev::FactChecks { peer, checks: vec![(id, check)] });
+        }
+        _ => {}
+    }
+}
+
+fn answer(app: &mut App, peer: PeerId, ids: Vec<i32>) {
     let text = "There is no such study. Battery wear depends on heat and on how often it is charged to 100%, not on the time of day. \
 Most phones already slow down charging overnight to protect the battery, so charging at night is fine, \
 but so is topping up during the day. Keeping the phone out of the sun and away from hot car dashboards matters far more. \

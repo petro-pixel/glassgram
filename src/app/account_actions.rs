@@ -97,6 +97,7 @@ impl App {
         let a = &mut self.account_actions;
         match ev {
             Ev::Countries(codes) => {
+                self.fact_checks.countries(&codes);
                 let mut picker: Vec<(String, String)> = Vec::new();
                 for c in &codes {
                     if !picker.iter().any(|(n, _)| *n == c.name) {
