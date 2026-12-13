@@ -1,6 +1,7 @@
 //! Dictation (Telegram Desktop 7.5): a recording is uploaded and turned into text for the message
 //! field instead of being sent (`messages.transcribeAudioFile`, layer 233).
 
+use grammers_client::session::types::PeerId;
 use grammers_client::tl;
 
 use super::account::rpc_name;
@@ -19,7 +20,11 @@ fn dictation_error(e: &grammers_client::InvocationError) -> String {
 
 impl Worker {
     pub(super) async fn dictation_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
-        let Cmd::Dictate(path) = cmd else { return Ok(()) };
+        let path = match cmd {
+            Cmd::Dictate(path) => path,
+            Cmd::LoadDictationLangs(peer) => return self.dictation_langs(peer).await,
+            _ => return Ok(()),
+        };
         let client = self.client()?;
         let out = self.out.clone();
         // Uploading and recognising take seconds: other commands go on meanwhile.
@@ -39,6 +44,16 @@ impl Worker {
             };
             out.send(Ev::Dictated(result));
         });
+        Ok(())
+    }
+
+    async fn dictation_langs(&mut self, peer: Option<PeerId>) -> Result<(), String> {
+        let input = match peer {
+            Some(p) => Some(self.peer_ref(p)?.into()),
+            None => None,
+        };
+        let langs = self.client()?.invoke(&tl::functions::messages::GetTranscriptionLangs { peer: input }).await.map_err(|e| lf!("Не вдалося завантажити мови: {e}", "Could not load the languages: {e}"));
+        self.out.send(Ev::DictationLangs { peer, langs });
         Ok(())
     }
 }

@@ -569,7 +569,9 @@ impl App {
         let send_mods = self.send_mods();
         self.format_keys(ui, l!("Повідомлення", "Message"));
         let marks = self.spell_marks();
-        let hint = if self.dictation.busy(peer) { l!("Розпізнавання мовлення…", "Recognising speech…") } else { l!("Повідомлення", "Message") };
+        // The hint names the field's state, so it changes only while the field is empty: the caret stays.
+        let hint = if self.dictation.busy(peer) && self.draft.is_empty() { l!("Розпізнавання мовлення…", "Recognising speech…") } else { l!("Повідомлення", "Message") };
+        self.dictation_field(ui, peer);
         let (resp, submitted, at) = glass::rich_area(ui, input, &mut self.draft, hint, send_mods, &marks);
         // The price of each message, by the field's right edge (the hint names the field, so it stays).
         if let Some(n) = chat.paid_stars {
@@ -617,6 +619,7 @@ impl App {
                 if glass::menu_button(ui, Icon::Text, l!("Диктувати текстом", "Dictate as text")).clicked() {
                     dictate = true;
                 }
+                self.dictation_langs_menu(ui, peer);
             });
             if round {
                 self.start_round(peer);

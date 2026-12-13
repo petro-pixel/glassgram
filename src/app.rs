@@ -1221,6 +1221,7 @@ impl App {
             Ev::Translated { peer, id, to, result } => self.translated(peer, id, to, result),
             Ev::Transcribed { peer, id, result } => self.on_transcribed(peer, id, result),
             Ev::Dictated(result) => self.on_dictated(result),
+            Ev::DictationLangs { peer, langs } => self.on_dictation_langs(peer, langs),
             Ev::BotPreviews { peer, previews } => self.on_bot_previews(peer, previews),
             Ev::Summarized { peer, id, result } => self.on_summarized(peer, id, result),
             Ev::AiComposed { draft, mode, result } => self.on_ai_composed(draft, mode, result),
