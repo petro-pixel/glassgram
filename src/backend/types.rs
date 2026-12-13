@@ -426,9 +426,20 @@ impl Reaction {
     }
 }
 
+/// A picture on a poll or on one of its answers; `id` is the key of `ImgKey::Page`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PollPic {
+    pub id: i64,
+    /// A clip's cover: drawn with a play mark.
+    pub video: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PollOption {
     pub text: String,
+    /// The picture of the answer.
+    #[serde(default)]
+    pub media: Option<PollPic>,
     pub option: Vec<u8>,
     pub voters: i32,
     pub chosen: bool,
@@ -461,6 +472,12 @@ pub struct PollInfo {
     /// Quiz explanation, shown once answered.
     #[serde(default)]
     pub solution: Option<String>,
+    /// The picture above the question.
+    #[serde(default)]
+    pub media: Option<PollPic>,
+    /// Only users from these countries (ISO 3166-1 alpha-2) may vote.
+    #[serde(default)]
+    pub countries: Vec<String>,
 }
 
 /// A finished transcription as the cache keeps it.

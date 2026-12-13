@@ -699,12 +699,19 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
             if let Some(m) = msgs.iter_mut().find(|m| m.id == DEMO_REACTED) {
                 m.reactions = vec![Reaction { emoji: "❤".into(), count: 1, mine: false }];
             }
-            let opt = |t: &str, v: i32, o: u8| PollOption { text: t.into(), option: vec![o], voters: v, chosen: false, correct: false };
+            let opt = |t: &str, v: i32, o: u8| PollOption { text: t.into(), option: vec![o], voters: v, ..PollOption::default() };
+            let pic = |id: i64| Some(crate::backend::PollPic { id, video: false });
             msgs.push(Msg {
                 id: 50,
                 poll: Some(PollInfo {
                     question: "When do we release?".into(),
-                    answers: vec![opt("On Friday", 4, 0), opt("Next week", 2, 1), opt("When it's ready 🦀", 5, 2)],
+                    answers: vec![
+                        opt("On Friday", 4, 0),
+                        PollOption { media: pic(9002), ..opt("Next week", 2, 1) },
+                        PollOption { media: pic(9003), ..opt("When it's ready 🦀", 5, 2) },
+                    ],
+                    media: pic(9001),
+                    countries: vec!["UA".into(), "PL".into()],
                     total: 11,
                     public: true,
                     open_answers: true,

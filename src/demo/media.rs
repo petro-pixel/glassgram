@@ -155,6 +155,10 @@ pub fn images() -> Vec<(ImgKey, ColorImage)> {
         (ImgKey::Photo(PeerId::user_unchecked(6), 50), sunset(480, 270)),
         (ImgKey::Sponsored(DEMO_AD_PHOTO), sunset(112, 112)),
         (ImgKey::Sponsored(DEMO_AD_MEDIA), sunset(640, 360)),
+        // The release poll's picture and the pictures of two answers.
+        (ImgKey::Page(9001), sunset(480, 270)),
+        (ImgKey::Page(9002), story_picture(3)),
+        (ImgKey::Page(9003), story_picture(5)),
     ];
     list.extend(instant_view::images());
     list
