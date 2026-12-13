@@ -28,6 +28,8 @@ pub struct AdminRights {
     /// Groups: post as the group itself.
     pub anonymous: bool,
     pub add_admins: bool,
+    /// Set other members' tags (kept as the server has it; the admin box has no switch yet).
+    pub manage_ranks: bool,
 }
 
 impl AdminRights {
@@ -46,6 +48,7 @@ impl AdminRights {
             manage_call: true,
             anonymous: false,
             add_admins: true,
+            manage_ranks: true,
         }
     }
 
@@ -69,6 +72,7 @@ impl AdminRights {
             manage_call: r.manage_call,
             anonymous: r.anonymous,
             add_admins: r.add_admins,
+            manage_ranks: r.manage_ranks,
         }
     }
 
@@ -99,7 +103,7 @@ impl AdminRights {
             edit_stories: self.stories,
             delete_stories: self.stories,
             manage_direct_messages: false,
-            manage_ranks: false,
+            manage_ranks: self.manage_ranks,
             manage_linked_peers: false,
             manage_welcome_messages: false,
         }

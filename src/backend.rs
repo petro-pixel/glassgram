@@ -69,6 +69,8 @@ mod communities;
 pub use communities::{Community, CommunityDialog, CommunityDialogs};
 pub use ephemeral::EphemeralMsg;
 mod info;
+mod member_tags;
+pub use member_tags::TAG_MAX;
 pub use info::{ChatDetails, MUTE_FOREVER, Member, MemberRole, NotifyState, SHARED_PAGE, SharedKind};
 mod sponsored;
 pub use sponsored::{Sponsored, SponsoredReport};
@@ -597,6 +599,8 @@ pub enum Cmd {
     LoadAiTones,
     /// Fresh fact checks of shown messages marked `need_check`, at most `FACT_CHECK_BATCH` ids.
     LoadFactChecks { peer: PeerId, ids: Vec<i32> },
+    /// Set (or, empty, remove) a member's tag in a group; `Ev::MemberTag` follows.
+    SetMemberTag { peer: PeerId, user: PeerId, tag: String },
     /// Whether we are a fact checker (`can_edit_factcheck` in the app config); `Ev::FactCheckRights`.
     LoadFactCheckRights,
     /// Add or change a message's fact check (markup); an empty text removes it.
@@ -1060,6 +1064,8 @@ pub enum Ev {
     GiveawayInfo { peer: PeerId, id: i32, result: Result<String, String> },
     /// Fact checks by message id, from `messages.getFactCheck`.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
+    /// Someone's tag in a group changed, ours or live; `name` finds their messages (they carry no sender id).
+    MemberTag { chat: PeerId, user: PeerId, name: String, tag: String },
     /// We may add fact checks to channel posts, up to `limit` characters.
     FactCheckRights { can_edit: bool, limit: usize },
     /// `translations_disabled` from the chat's full info, inverted.
@@ -1488,6 +1494,7 @@ impl Worker {
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
+            cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
             cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. }) => self.factcheck_cmd(cmd).await,
             cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TogglePeerTranslations { .. }) => self.translate_cmd(cmd).await,
             cmd @ (Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::StopPoll { .. }) => self.polls_cmd(cmd).await,

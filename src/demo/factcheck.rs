@@ -47,6 +47,12 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             app.push_event(Ev::Notice(note.into()));
             app.push_event(Ev::FactChecks { peer, checks: vec![(id, check)] });
         }
+        Cmd::SetMemberTag { peer, user, tag } => {
+            let name = super::info::demo_members().into_iter().find(|m| m.chat.id == user).map(|m| m.chat.title).unwrap_or_default();
+            let note = if tag.is_empty() { l!("Тег прибрано", "Tag removed") } else { l!("Тег збережено", "Tag saved") };
+            app.push_event(Ev::Notice(note.into()));
+            app.push_event(Ev::MemberTag { chat: peer, user, name, tag });
+        }
         _ => {}
     }
 }

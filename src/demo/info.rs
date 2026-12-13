@@ -58,6 +58,7 @@ pub(super) fn demo_details(peer: PeerId, kind: Option<ChatKind>) -> ChatDetails 
             d.admin = id == 2;
             // We run "Rust Team": its edit box shows permissions and slow mode.
             d.can_edit = id == 2;
+            d.tag_self = true;
             let mut rights = ChatRights::from_banned(None);
             rights.change_info = false;
             d.rights = Some(rights);
