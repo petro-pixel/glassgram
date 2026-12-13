@@ -661,7 +661,7 @@ impl App {
         if let Some(period) = super::autodelete::ttl_rows(ui, &d, &mut info.ttl_open) {
             todo.push(Do::Ttl(period));
         }
-        if chat.kind == ChatKind::User && info_row(ui, Icon::Image, &self.wallpaper_label(chat.id), l!("Фон і тема чату", "Chat wallpaper and theme")).clicked() {
+        if self.wallpaper_row(chat) && info_row(ui, Icon::Image, &self.wallpaper_label(chat.id), l!("Фон і тема чату", "Chat wallpaper and theme")).clicked() {
             todo.push(Do::Wallpaper);
         }
     }

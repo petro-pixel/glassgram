@@ -113,7 +113,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/backend/account.rs`, `src/backend/outbox.rs` | Own profile, username and photo; one send attempt from the queue (text, or files uploaded in the background) |
 | `src/cache.rs` | Local cache of dialogs, messages and the send queue (SQLite via `libsql`) |
 | `src/blur.rs`, `src/blur/content.rs`, `src/glass.wgsl` | GPU blur: background into a texture → Gaussian → glass panels: a clear refracting rim with dispersion and a light-facing glint over a frosted, slightly magnifying middle; the chat content under the header and composer is tessellated again (text as soft pills, pictures from thumbnails) over a copy of the background and blurred for the bars |
-| `src/glass.rs` | Live background, glass panels (gradient, specular rim, refraction halo, shadow), buttons, fields, avatars, glass behind egui menus and tooltips, accessibility modes |
+| `src/glass.rs`, `src/glass/chat_tone.rs` | Live background, glass panels (gradient, specular rim, refraction halo, shadow), buttons, fields, avatars, glass behind egui menus and tooltips, accessibility modes, the open chat's theme colours for bubbles |
 | `src/glass/palette.rs` | Telegram's peer colours: the 7 built-in name colours, the server's extra and profile colours, multi-tone stripes |
 | `src/app.rs` | `App`: state, events (`push_event`), user actions (`apply`), the frame loop |
 | `src/app/history.rs`, `src/app/bubbles.rs` | The open chat: history, header, overlays; drawing bubbles, albums, media cards, reactions |
@@ -174,7 +174,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/own_stickers.rs`, `src/backend/own_stickers.rs` | Our own sticker and custom emoji sets: creating one from pictures and videos (WEBP / WEBM conversion), adding, changing, moving and removing stickers, renaming and deleting a set, "Add to sticker set" |
 | `src/app/autodl.rs` | Automatic media download by chat type and video size; photos held back in `backend/media.rs` |
 | `src/app/autodelete.rs`, `src/backend/autodelete.rs` | Auto-delete timers: the default for new chats, a chat's own |
-| `src/app/wallpapers.rs`, `src/backend/wallpapers.rs`, `src/wallpaper.rs` | Chat backgrounds and themes: the gallery, a picture from a file, a chat's own wallpaper and theme; fills and patterns drawn on the CPU |
+| `src/app/wallpapers.rs`, `src/backend/wallpapers.rs`, `src/wallpaper.rs` | Chat backgrounds and themes: the gallery, a picture from a file, a chat's own wallpaper (uploaded from a file, for both sides with Premium) and theme, channel wallpapers by boost level; fills and patterns drawn on the CPU |
 | `src/app/langpack.rs`, `src/backend/langpack.rs` | Settings → Language: Telegram's language list, downloading and caching packs (`langpacks/`), refreshing them with `getDifference`, live switching |
 | `src/app/websites.rs`, `src/backend/websites.rs` | "Logged in with Telegram": connected websites, disconnecting them |
 | `src/app/login_security.rs`, `src/backend/login_security.rs` | Login email (the masked address, changing it by a code) and passkeys (list, delete) in Privacy and Security |
@@ -260,7 +260,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 - "Select" in the message menu turns on selection mode; Esc leaves it.
 - A message of just 🎲 🎯 🏀 ⚽ 🎰 or 🎳 is sent as a game.
 - A `t.me/addlist/…` link adds a shared folder; its right-click menu checks for new chats, and deleting it offers to leave its chats.
-- Settings → Chat Settings → Chat background: the server gallery (pictures, patterns, colours and gradients), a picture from a file, or the live background; a private chat's info → "Chat wallpaper and theme" sets that chat's own wallpaper and emoji or gift theme.
+- Settings → Chat Settings → Chat background: the server gallery (pictures, patterns, colours and gradients), a picture from a file, or the live background; a private chat's info → "Chat wallpaper and theme" sets that chat's own wallpaper (from the gallery or a file; "Also for …" sets it for both, with Premium) and emoji or gift theme, whose colours tint the chat's bubbles. Channel and group admins get the same row once the boost level allows it; below that the box says which level is needed and offers "Boost".
 - Settings → Chat Settings → Accessibility: reduce transparency (solid glass), increase contrast, reduce motion (a still background).
 - Settings → My Account → "Change Number" moves the account to a new number: a warning, the number with its country (picked from the list or recognised from the code), then the code sent to it. "Delete my account" at the bottom of My Account and of Privacy and Security takes two steps: what is lost with an optional reason, then typing DELETE (and the two-step verification password, if set) unlocks the red button; Enter never confirms it. In `--demo` nothing is deleted.
 - Settings → Advanced → "Automatic media download" picks what loads on its own in private chats, groups and channels; other media show an arrow and load on a click.
