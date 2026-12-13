@@ -326,7 +326,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         }
         cmd @ (Cmd::SearchChannels(_) | Cmd::SearchApps(_) | Cmd::CheckPostsFlood(_) | Cmd::SearchPosts(_)) => search::handle(app, cmd),
         cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => sendas::handle(app, cmd),
-        cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. }) => music::handle(app, cmd),
+        cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. } | Cmd::LoadSavedMusicIds | Cmd::SaveMusic { .. } | Cmd::ReportMusicListen { .. }) => music::handle(app, cmd),
         cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TogglePeerTranslations { .. }) => translate::handle(app, cmd),
         cmd @ (Cmd::LoadAttachBots { .. } | Cmd::OpenAttachLink { .. } | Cmd::ToggleAttachBot { .. } | Cmd::LoadUrlAuthDomains | Cmd::RequestUrlAuth { .. } | Cmd::AcceptUrlAuth { .. } | Cmd::DeclineUrlAuth { .. }) => attach::handle(app, cmd),
         Cmd::ReorderPinned { .. } => {}
@@ -752,10 +752,11 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
                 performer: performer.into(),
                 waveform: (0..63u32).map(|i| ((i * 7 % 13) as f32 * 1.6 + (i as f32 * 0.4).sin().abs() * 12.0) as u8).collect(),
                 bytes: 0,
+                doc: 0,
             };
             msgs.push(Msg { id: 80, media: Some(media(MediaKind::Voice, 4.0, "", "")), ..base(22, "Olena") });
             msgs.push(Msg { id: 81, media: Some(media(MediaKind::Voice, 3.0, "", "")), media_unread: true, ..base(22, "Olena") });
-            msgs.push(Msg { id: 82, media: Some(media(MediaKind::Audio, 5.0, "Glass Morning", "Glassgram")), ..base(23, "") });
+            msgs.push(Msg { id: 82, media: music::info(82), ..base(23, "") });
             msgs.extend(music::messages(base(23, "Olena")));
             msgs.push(Msg {
                 id: 83,

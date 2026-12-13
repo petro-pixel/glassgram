@@ -18,7 +18,7 @@ pub(super) fn day_chip(ui: &mut Ui, day: &str) -> egui::Response {
 }
 
 /// Message bubble: [photo] + [author] [reply quote] [text] [time].
-pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, action: &mut Option<Action>) {
+pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, saved: bool, action: &mut Option<Action>) {
     // Protected content: no copying, saving or forwarding, as in Telegram.
     let protected = m.noforwards || chat.is_some_and(|c| c.noforwards);
     ui.set_min_width(170.0);
@@ -64,6 +64,12 @@ pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, action
     }
     if !protected && m.id > 0 && m.media.as_ref().is_some_and(|i| i.kind == MediaKind::Gif) && glass::menu_button(ui, Icon::Bookmark, l!("Зберегти GIF", "Save GIF")).clicked() {
         *action = Some(Action::SaveGif(m.id));
+    }
+    if m.id > 0 && m.media.as_ref().is_some_and(|i| i.kind == MediaKind::Audio && i.doc != 0) {
+        let (icon, label) = if saved { (Icon::Trash, l!("Прибрати з профілю", "Remove from profile")) } else { (Icon::Music, l!("Додати до профілю", "Add to profile")) };
+        if glass::menu_button(ui, icon, label).clicked() {
+            *action = Some(Action::SaveMusic(m.id));
+        }
     }
     if !protected && glass::menu_button(ui, Icon::Forward, l!("Переслати", "Forward")).clicked() {
         *action = Some(Action::Forward(m.id));
@@ -157,7 +163,7 @@ pub(super) fn sticker_bubble(ui: &mut Ui, m: &Msg, emoji: &str, tex: Option<&Tex
     if !m.reactions.is_empty() {
         action = reaction_chips(ui, m.id, &m.reactions, r.left(), m.out, r.right());
     }
-    resp.context_menu(|ui| message_menu(ui, m, look.chat, &mut action));
+    resp.context_menu(|ui| message_menu(ui, m, look.chat, look.play.saved, &mut action));
     // A click on the sticker opens its set, as in Telegram Desktop.
     let on_sticker = resp.hover_pos().is_some_and(|q| r.contains(q));
     if on_sticker && m.id > 0 {
@@ -867,7 +873,7 @@ pub(super) fn bubble(
         }
         return action;
     }
-    resp.context_menu(|ui| message_menu(ui, m, look.chat, &mut action));
+    resp.context_menu(|ui| message_menu(ui, m, look.chat, look.play.saved, &mut action));
     // Links and spoilers in the text.
     if let (Some(body), Some(origin), Some(pos)) = (&body, body_pos, resp.hover_pos())
         && Rect::from_min_size(origin, body.size()).contains(pos)
@@ -1044,7 +1050,7 @@ pub(super) fn round_bubble(ui: &mut Ui, m: &Msg, tex: Option<&TextureHandle>, lo
     if inside {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    resp.context_menu(|ui| message_menu(ui, m, look.chat, &mut action));
+    resp.context_menu(|ui| message_menu(ui, m, look.chat, look.play.saved, &mut action));
     if resp.double_clicked() {
         return Some(Action::Reply(m.id));
     }

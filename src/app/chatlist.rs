@@ -767,6 +767,7 @@ impl App {
                 if !self.session_extras {
                     self.session_extras = true;
                     self.send(Cmd::LoadBirthdays);
+                    self.send(Cmd::LoadSavedMusicIds);
                     self.send(Cmd::LoadStories);
                 }
             }

@@ -1,7 +1,8 @@
 //! Music player, as in Telegram Desktop: a glass bar over the chat with the track, previous/next,
 //! a seek line, volume, speed, repeat and shuffle; a click on the title opens the playlist. The
 //! queue is the chat's music (the loaded history plus `messages.search` with the music filter),
-//! or a user's profile music (`users.getSavedMusic`), whose tracks get ids `-1 - index`.
+//! or a user's profile music (`users.getSavedMusic`), whose tracks get ids `-1 - index`. Voice
+//! messages use the same bar, with the chat's voice messages as the queue.
 //! Sound comes from the shared `Player`; the bar stays while chats are switched.
 
 use super::*;
@@ -12,6 +13,8 @@ const MUSIC_BAR_H: f32 = 46.0;
 /// "Previous" within this many seconds of a track restarts it instead, as in Telegram Desktop.
 const RESTART_AFTER: f64 = 3.0;
 const ROW_H: f32 = 46.0;
+/// A track counts as listened to after this many seconds (or all of it, if shorter), for `reportMusicListen`.
+const LISTEN_AFTER: f64 = 30.0;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Repeat {
@@ -48,6 +51,14 @@ pub(super) struct Music {
     asked: HashSet<PeerId>,
     /// Profile music by user, and how many tracks there are in all.
     saved: HashMap<PeerId, (Vec<MediaInfo>, i32)>,
+    /// The bar shows a voice message, not music.
+    pub(super) voice: bool,
+    /// Documents in our own profile music.
+    pub(super) mine: HashSet<i64>,
+    /// Seconds of the current start listened to, and whether they were reported already.
+    listened: f64,
+    reported: bool,
+    last_tick: Option<std::time::Instant>,
 }
 
 impl Music {
@@ -87,18 +98,24 @@ impl App {
                 self.music.saved.insert(peer, (tracks, total));
                 self.music_refresh();
             }
+            Ev::SavedMusicIds(ids) => self.music.mine = ids.into_iter().collect(),
             _ => {}
         }
     }
 
     /// A chat's music track was started from its bubble: it becomes the bar's track.
     pub(super) fn music_begin(&mut self, peer: PeerId, id: i32) {
-        if self.music.current.is_none_or(|c| c.0 != peer || (c.1 < 0) != (id < 0)) {
+        let voice = id > 0 && self.find(peer, id).and_then(|m| m.media.as_ref()).is_some_and(|i| i.kind == MediaKind::Voice);
+        if self.music.current.is_none_or(|c| c.0 != peer || (c.1 < 0) != (id < 0)) || voice != self.music.voice {
             self.music.played.clear();
         }
         self.music.current = Some((peer, id));
+        self.music.voice = voice;
         self.music.scrub = None;
-        if id > 0 && self.music.asked.insert(peer) {
+        self.music_restart_count();
+        // Voice messages and music each keep their own speed.
+        self.playback.player.use_mode(Some(if voice { player::Mode::Voice } else { player::Mode::Music }));
+        if id > 0 && !voice && self.music.asked.insert(peer) {
             self.send(Cmd::LoadMusic(peer));
         }
         self.music_refresh();
@@ -107,7 +124,23 @@ impl App {
     /// Rebuilds the queue: chat music from history and search, or the user's profile music.
     fn music_refresh(&mut self) {
         let Some((peer, id)) = self.music.current else { return };
-        self.music.queue = if id < 0 {
+        self.music.queue = if self.music.voice {
+            let mut tracks: Vec<Track> = self
+                .history
+                .get(&peer)
+                .into_iter()
+                .flatten()
+                .filter(|m| m.media.as_ref().is_some_and(|i| i.kind == MediaKind::Voice))
+                .filter_map(|m| {
+                    let mut info = m.media.clone()?;
+                    info.title = l!("Голосове повідомлення", "Voice message").into();
+                    info.performer = if m.out { l!("Ви", "You").into() } else { m.sender.clone() };
+                    Some(Track { id: m.id, info })
+                })
+                .collect();
+            tracks.sort_by_key(|t| t.id);
+            tracks
+        } else if id < 0 {
             let saved = self.music.saved.get(&peer).map_or(&[][..], |s| &s.0[..]);
             saved.iter().enumerate().map(|(k, info)| Track { id: -1 - k as i32, info: info.clone() }).collect()
         } else {
@@ -122,6 +155,7 @@ impl App {
 
     /// Plays a queued track: from history the usual way, otherwise straight from the queue.
     fn music_play(&mut self, peer: PeerId, id: i32) {
+        self.music_restart_count();
         if self.find(peer, id).is_some() {
             // `play` toggles the track it already has; here a track always starts.
             if self.playback.player.is(peer, id) {
@@ -173,13 +207,14 @@ impl App {
     pub(super) fn music_next(&mut self, auto: bool) {
         let Some((peer, id)) = self.music.current else { return };
         self.music_refresh();
-        if auto && self.music.repeat == Repeat::One {
+        let (shuffle, repeat) = self.music_modes();
+        if auto && repeat == Repeat::One {
             self.music_play(peer, id);
             return;
         }
         let len = self.music.queue.len();
         let Some(i) = self.music.queue.iter().position(|t| t.id == id) else { return };
-        let next = if self.music.shuffle && len > 1 {
+        let next = if shuffle && len > 1 {
             let mut buf = [0u8; 4];
             let r = getrandom::fill(&mut buf).map_or(i + 1, |_| u32::from_le_bytes(buf) as usize);
             // Any track but this one.
@@ -187,10 +222,10 @@ impl App {
         } else if i + 1 < len {
             Some(i + 1)
         } else {
-            (self.music.repeat == Repeat::All).then_some(0)
+            (repeat == Repeat::All).then_some(0)
         };
         if let Some(n) = next {
-            if self.music.shuffle {
+            if shuffle {
                 self.music.played.push(id);
             }
             let to = self.music.queue[n].id;
@@ -201,20 +236,72 @@ impl App {
     fn music_prev(&mut self) {
         let Some((peer, id)) = self.music.current else { return };
         self.music_refresh();
+        let (shuffle, repeat) = self.music_modes();
         let player = &self.playback.player;
         let back = if player.is(peer, id) && player.position() > RESTART_AFTER {
             None
-        } else if self.music.shuffle {
+        } else if shuffle {
             self.music.played.pop()
         } else {
             let i = self.music.queue.iter().position(|t| t.id == id).unwrap_or(0);
             match i.checked_sub(1) {
                 Some(p) => Some(self.music.queue[p].id),
-                None if self.music.repeat == Repeat::All => self.music.queue.last().map(|t| t.id),
+                None if repeat == Repeat::All => self.music.queue.last().map(|t| t.id),
                 None => None,
             }
         };
         self.music_play(peer, back.unwrap_or(id));
+    }
+
+    /// Shuffle and repeat in force: voice messages just follow one another.
+    fn music_modes(&self) -> (bool, Repeat) {
+        if self.music.voice { (false, Repeat::Off) } else { (self.music.shuffle, self.music.repeat) }
+    }
+
+    /// A new start of a track: listening is counted from zero again.
+    fn music_restart_count(&mut self) {
+        self.music.listened = 0.0;
+        self.music.reported = false;
+        self.music.last_tick = None;
+    }
+
+    /// Once a frame: keeps the volume and speeds in the settings, and counts the time a music track
+    /// is listened to, reporting it once per start (`messages.reportMusicListen`).
+    pub(super) fn music_tick(&mut self) {
+        let player = &self.playback.player;
+        let (speeds, volume) = (player.speeds, player.volume);
+        let s = &mut self.settings;
+        if [s.voice_speed, s.music_speed] != speeds || s.volume != volume {
+            (s.voice_speed, s.music_speed, s.volume) = (speeds[0], speeds[1], volume);
+            s.save();
+        }
+        let Some((peer, id)) = self.music.current else { return };
+        let now = std::time::Instant::now();
+        let dt = self.music.last_tick.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f64().min(1.0));
+        let player = &self.playback.player;
+        if self.music.voice || self.music.reported || !player.is(peer, id) || !player.playing() {
+            return;
+        }
+        self.music.listened += dt * player.speed as f64;
+        let need = self.music.track(id).map_or(LISTEN_AFTER, |t| t.info.duration.min(LISTEN_AFTER)).max(1.0);
+        if self.music.listened >= need - 0.3 {
+            self.music.reported = true;
+            self.send(Cmd::ReportMusicListen { peer, id, secs: self.music.listened.round() as i32 });
+        } else {
+            self.ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    /// The music file is in our profile music.
+    pub(super) fn music_saved(&self, m: &Msg) -> bool {
+        m.media.as_ref().is_some_and(|i| i.kind == MediaKind::Audio && i.doc != 0 && self.music.mine.contains(&i.doc))
+    }
+
+    /// Adds a track to our profile music, or removes it if it is there.
+    pub(super) fn music_save(&mut self, peer: PeerId, id: i32) {
+        let doc = if id > 0 { self.find(peer, id).and_then(|m| m.media.as_ref()).map(|i| i.doc) } else { self.music.track(id).map(|t| t.info.doc) };
+        let unsave = doc.is_some_and(|d| d != 0 && self.music.mine.contains(&d));
+        self.send(Cmd::SaveMusic { peer, id, unsave });
     }
 
     /// Room the bar takes under the chat header.
@@ -259,8 +346,13 @@ impl App {
             self.music_next(false);
         }
         let cover = Rect::from_center_size(pos2(bar.left() + 136.0, cy), vec2(30.0, 30.0));
-        glass::glass(&p, cover, Glass::tinted(15.0, ACCENT, 170));
-        icons::draw(&p, Rect::from_center_size(cover.center(), vec2(16.0, 16.0)), Icon::Music, glass::ON_DARK);
+        let voice = self.music.voice;
+        if let Some(tex) = self.textures.get(&ImgKey::Photo(peer, id)).map(|t| t.id()).filter(|_| !voice) {
+            egui::Image::new((tex, cover.size())).corner_radius(8.0).paint_at(ui, cover);
+        } else {
+            glass::glass(&p, cover, Glass::tinted(15.0, ACCENT, 170));
+            icons::draw(&p, Rect::from_center_size(cover.center(), vec2(16.0, 16.0)), if voice { Icon::Mic } else { Icon::Music }, glass::ON_DARK);
+        }
 
         // Right, from the edge: close, volume, speed, shuffle, repeat; the narrow bar drops the extras.
         let wide = bar.width() > 600.0;
@@ -268,6 +360,14 @@ impl App {
         if flat_button(ui, square(x), "music-close", Icon::Close, false).on_hover_text(l!("Закрити плеєр", "Close player")).clicked() {
             self.music_close();
             return;
+        }
+        if info.kind == MediaKind::Audio && info.doc != 0 {
+            x -= 36.0;
+            let saved = self.music.mine.contains(&info.doc);
+            let tip = if saved { l!("Прибрати з профілю", "Remove from profile") } else { l!("Додати до профілю", "Add to profile") };
+            if flat_button(ui, square(x), "music-save", Icon::Bookmark, saved).on_hover_text(tip).clicked() {
+                self.music_save(peer, id);
+            }
         }
         if wide {
             x -= 24.0 + 70.0;
@@ -280,7 +380,8 @@ impl App {
             }
         }
         x -= 42.0;
-        let speed = self.playback.player.speed;
+        let mode = if voice { player::Mode::Voice } else { player::Mode::Music };
+        let speed = if current { self.playback.player.speed } else { self.playback.player.speeds[mode as usize] };
         let chip = Rect::from_center_size(pos2(x, cy), vec2(40.0, 26.0));
         let resp = ui.interact(chip, ui.scope_id().with("music-speed"), Sense::click()).on_hover_text(l!("Швидкість", "Speed"));
         if resp.hovered() {
@@ -289,9 +390,15 @@ impl App {
         }
         p.text(chip.center(), Align2::CENTER_CENTER, format!("{speed}×"), FontId::proportional(13.0), if speed != 1.0 { ACCENT } else { ink() });
         if resp.clicked() {
-            self.playback.player.cycle_speed();
+            if current {
+                self.playback.player.cycle_speed();
+            } else {
+                // Not loaded yet: only the speed kept for the next start changes.
+                let i = player::SPEEDS.iter().position(|s| *s == speed).unwrap_or(0);
+                self.playback.player.speeds[mode as usize] = player::SPEEDS[(i + 1) % player::SPEEDS.len()];
+            }
         }
-        if wide {
+        if wide && !voice {
             x -= 40.0;
             let on = self.music.shuffle;
             let tip = if on { l!("Вимкнути перемішування", "Shuffle off") } else { l!("Перемішати", "Shuffle") };
@@ -300,13 +407,15 @@ impl App {
                 self.music.played.clear();
             }
         }
-        x -= 38.0;
+        if !voice {
+            x -= 38.0;
+        }
         let (ricon, rtip) = match self.music.repeat {
             Repeat::Off => (Icon::Repeat, l!("Повторювати плейлист", "Repeat playlist")),
             Repeat::All => (Icon::Repeat, l!("Повторювати трек", "Repeat track")),
             Repeat::One => (Icon::RepeatOne, l!("Не повторювати", "Don't repeat")),
         };
-        if flat_button(ui, square(x), "music-repeat", ricon, self.music.repeat != Repeat::Off).on_hover_text(rtip).clicked() {
+        if !voice && flat_button(ui, square(x), "music-repeat", ricon, self.music.repeat != Repeat::Off).on_hover_text(rtip).clicked() {
             self.music.repeat = match self.music.repeat {
                 Repeat::Off => Repeat::All,
                 Repeat::All => Repeat::One,
@@ -429,10 +538,21 @@ impl App {
         ui.interact(panel, ui.scope_id().with("music-playlist-bg"), Sense::CLICK);
         let n = self.music.queue.len();
         let profile = self.music.current.is_some_and(|c| c.1 < 0);
-        let title = if profile { l!("Музика профілю", "Profile music") } else { l!("Плейлист", "Playlist") };
+        let title = if self.music.voice {
+            l!("Голосові повідомлення", "Voice messages")
+        } else if profile {
+            l!("Музика профілю", "Profile music")
+        } else {
+            l!("Плейлист", "Playlist")
+        };
         let p = ui.painter();
         p.text(pos2(panel.left() + 18.0, panel.top() + 26.0), Align2::LEFT_CENTER, title, FontId::proportional(15.0), ink());
-        p.text(pos2(panel.right() - 18.0, panel.top() + 26.0), Align2::RIGHT_CENTER, lp!(n, ["{n} трек", "{n} треки", "{n} треків"], ["{n} track", "{n} tracks"]), FontId::proportional(12.5), ink_dim());
+        let count = if self.music.voice {
+            lp!(n, ["{n} повідомлення", "{n} повідомлення", "{n} повідомлень"], ["{n} message", "{n} messages"])
+        } else {
+            lp!(n, ["{n} трек", "{n} треки", "{n} треків"], ["{n} track", "{n} tracks"])
+        };
+        p.text(pos2(panel.right() - 18.0, panel.top() + 26.0), Align2::RIGHT_CENTER, count, FontId::proportional(12.5), ink_dim());
         let body = Rect::from_min_max(pos2(panel.left() + 8.0, panel.top() + 48.0), pos2(panel.right() - 8.0, panel.bottom() - 8.0));
         let cur = self.music.current.map(|c| c.1);
         let playing = cur.is_some_and(|id| self.playback.player.is(peer, id) && self.playback.player.playing());
@@ -456,8 +576,19 @@ impl App {
                     _ => Icon::Music,
                 };
                 let dot = Rect::from_center_size(pos2(r.left() + 24.0, r.center().y), vec2(32.0, 32.0));
-                p.circle_filled(dot.center(), 16.0, if here { ACCENT } else { glass::veil(20) });
-                icons::draw(p, Rect::from_center_size(dot.center(), vec2(15.0, 15.0)), icon, if here { glass::ON_DARK } else { ink_dim() });
+                let cover = self.textures.get(&ImgKey::Photo(peer, t.id)).map(|t| t.id()).filter(|_| !self.music.voice);
+                if let Some(tex) = cover {
+                    // Cover art with the state dimmed over it, so the icon reads on any picture.
+                    egui::Image::new((tex, dot.size())).corner_radius(10.0).paint_at(ui, dot);
+                    if here {
+                        p.rect_filled(dot, 10.0, Color32::from_black_alpha(120));
+                        icons::draw(p, Rect::from_center_size(dot.center(), vec2(15.0, 15.0)), icon, glass::ON_DARK);
+                    }
+                } else {
+                    p.circle_filled(dot.center(), 16.0, if here { ACCENT } else { glass::veil(20) });
+                    let icon = if self.music.voice && !here { Icon::Mic } else { icon };
+                    icons::draw(p, Rect::from_center_size(dot.center(), vec2(15.0, 15.0)), icon, if here { glass::ON_DARK } else { ink_dim() });
+                }
                 let dur = p.layout_no_wrap(player::clock(t.info.duration), FontId::proportional(12.0), ink_dim());
                 let tw = (r.right() - 12.0 - dur.size().x - 8.0 - (dot.right() + 10.0)).max(10.0);
                 let name = if t.info.title.is_empty() { track_title(&t.info) } else { t.info.title.clone() };

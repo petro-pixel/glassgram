@@ -321,6 +321,7 @@ impl App {
             let even = |x: f32| ((x / 2.0).round() as usize * 2).max(2);
             v.playing = Some(key);
             v.started = now;
+            self.playback.player.use_mode(None);
             self.playback.player.play(key.0, sound_key(key.1), &path, duration.max(1.0));
             let run = self.playback.player.run().0;
             let spec = Spec { path, size: [even(card.width() * ppp), even(card.height() * ppp)], from: 0.0, speed: 1.0, looped: false, contain: false };

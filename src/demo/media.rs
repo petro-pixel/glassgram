@@ -87,7 +87,7 @@ pub(super) fn queued_media(app: &mut App, q: &Queued) {
             let _ = std::fs::remove_dir_all(crate::backend::outbox_dir(&crate::accounts::session_path(0), q.key));
         }
         Some(QueuedMedia::Voice { path, duration, waveform }) => {
-            let info = MediaInfo { kind: MediaKind::Voice, duration, size: (0, 0), title: String::new(), performer: String::new(), waveform, bytes: 0 };
+            let info = MediaInfo { kind: MediaKind::Voice, duration, size: (0, 0), title: String::new(), performer: String::new(), waveform, bytes: 0, doc: 0 };
             let m = Msg { media: Some(info), ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply), q.send_as) };
             let mid = m.id;
             app.push_event(Ev::NewMsg(m));
@@ -95,7 +95,7 @@ pub(super) fn queued_media(app: &mut App, q: &Queued) {
             app.push_event(Ev::MediaReady { peer, id: mid, path });
         }
         Some(QueuedMedia::Round { path, duration }) => {
-            let info = MediaInfo { kind: MediaKind::Round, duration, size: (384, 384), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0 };
+            let info = MediaInfo { kind: MediaKind::Round, duration, size: (384, 384), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0, doc: 0 };
             let m = Msg { media: Some(info), ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply), q.send_as) };
             let mid = m.id;
             app.push_event(Ev::NewMsg(m));

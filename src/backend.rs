@@ -577,6 +577,13 @@ pub enum Cmd {
     LoadSavedMusic(PeerId),
     /// Downloads track `index` of a user's profile music; answered with `Ev::MediaReady` for id `-1 - index`.
     LoadSavedTrack { peer: PeerId, index: i32 },
+    /// Which documents are in our own profile music; answered with `Ev::SavedMusicIds`.
+    LoadSavedMusicIds,
+    /// Adds a track to our profile music, or removes it (`account.saveMusic`); `id` is a message
+    /// of the chat, or `-1 - index` in the user's profile music. Answered with `Ev::SavedMusicIds`.
+    SaveMusic { peer: PeerId, id: i32, unsave: bool },
+    /// A track was listened to for `secs` seconds (`messages.reportMusicListen`); no answer.
+    ReportMusicListen { peer: PeerId, id: i32, secs: i32 },
     /// Who we can post as in a supergroup or channel; answered with `Ev::SendAs` (nothing for other chats).
     LoadSendAs(PeerId),
     /// Post as `send_as` in this chat from now on (`messages.saveDefaultSendAs`).
@@ -1059,6 +1066,8 @@ pub enum Ev {
     Music { peer: PeerId, msgs: Vec<Msg> },
     /// A user's profile music in their order, and how many tracks there are in all.
     SavedMusic { peer: PeerId, tracks: Vec<MediaInfo>, total: i32 },
+    /// Document ids of our own profile music.
+    SavedMusicIds(Vec<i64>),
     /// Who we can post as in a chat, and the chat's current choice.
     SendAs { peer: PeerId, peers: Vec<SendAsPeer>, current: Option<PeerId> },
     /// The bot chat was opened from a start link: the Start bar carries `param`.
@@ -1554,7 +1563,7 @@ impl Worker {
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,
             cmd @ Cmd::LoadBotPreviews(_) => self.bot_previews_cmd(cmd).await,
-            cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. }) => self.music_cmd(cmd).await,
+            cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. } | Cmd::LoadSavedMusicIds | Cmd::SaveMusic { .. } | Cmd::ReportMusicListen { .. }) => self.music_cmd(cmd).await,
             cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => self.send_as_cmd(cmd).await,
             cmd @ (Cmd::OpenBotStart { .. } | Cmd::StartBot { .. }) => self.bot_start_cmd(cmd).await,
             cmd @ (Cmd::SetBirthday(_) | Cmd::LoadBirthdays) => self.birthdays_cmd(cmd).await,

@@ -229,7 +229,7 @@ impl Worker {
     }
 
     /// The document of a listed sticker or GIF, or of the one in a message (then remembered).
-    async fn doc_of(&mut self, client: &Client, doc: DocRef) -> Result<tl::types::Document, String> {
+    pub(super) async fn doc_of(&mut self, client: &Client, doc: DocRef) -> Result<tl::types::Document, String> {
         match doc {
             DocRef::Doc(id) => self.docs.get(&id).cloned().ok_or_else(|| l!("Файл не знайдено", "File not found").to_owned()),
             DocRef::Msg(peer, id) => {

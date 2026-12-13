@@ -287,10 +287,12 @@ pub enum PrivacyKey {
     Invites,
     Voice,
     Birthday,
+    /// Who sees the music in our profile.
+    SavedMusic,
 }
 
 impl PrivacyKey {
-    pub const ALL: [PrivacyKey; 8] = [Self::Phone, Self::LastSeen, Self::Photo, Self::Birthday, Self::Forwards, Self::Calls, Self::Voice, Self::Invites];
+    pub const ALL: [PrivacyKey; 9] = [Self::Phone, Self::LastSeen, Self::Photo, Self::Birthday, Self::SavedMusic, Self::Forwards, Self::Calls, Self::Voice, Self::Invites];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -302,6 +304,7 @@ impl PrivacyKey {
             Self::Voice => l!("Голосові повідомлення", "Voice messages"),
             Self::Invites => l!("Запрошення в групи", "Group invites"),
             Self::Birthday => l!("День народження", "Date of birth"),
+            Self::SavedMusic => l!("Музика в профілі", "Music in profile"),
         }
     }
 
@@ -316,6 +319,7 @@ impl PrivacyKey {
             Self::Invites => K::ChatInvite,
             Self::Voice => K::VoiceMessages,
             Self::Birthday => K::Birthday,
+            Self::SavedMusic => K::SavedMusic,
         }
     }
 }
@@ -404,6 +408,9 @@ pub struct MediaInfo {
     /// File size; 0 when unknown (older cache).
     #[serde(default)]
     pub bytes: u64,
+    /// The document's id, to tell which tracks are in our profile music; 0 when unknown.
+    #[serde(default)]
+    pub doc: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

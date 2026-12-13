@@ -11,6 +11,13 @@ use grammers_client::session::types::PeerId;
 
 pub const SPEEDS: [f32; 3] = [1.0, 1.5, 2.0];
 
+/// What is played: voice messages and music each keep their own speed.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Voice,
+    Music,
+}
+
 pub struct Player {
     /// What is loaded now: (chat, message).
     pub current: Option<(PeerId, i32)>,
@@ -21,6 +28,10 @@ pub struct Player {
     started: Option<Instant>,
     child: Option<Child>,
     pub speed: f32,
+    /// Kept speed of voice messages and of music, by `Mode`.
+    pub speeds: [f32; 2],
+    /// Whose speed `speed` is; `None` for video, which starts at 1x.
+    mode: Option<Mode>,
     /// Loudness 0..1, set from the video player.
     pub volume: f32,
     /// Run counter: video restarts its frames when it changes.
@@ -29,7 +40,7 @@ pub struct Player {
 
 impl Player {
     pub fn new() -> Self {
-        Self { current: None, path: PathBuf::new(), duration: 0.0, offset: 0.0, started: None, child: None, speed: 1.0, volume: 1.0, run: 0 }
+        Self { current: None, path: PathBuf::new(), duration: 0.0, offset: 0.0, started: None, child: None, speed: 1.0, speeds: [1.0; 2], mode: None, volume: 1.0, run: 0 }
     }
 
     pub fn is(&self, peer: PeerId, id: i32) -> bool {
@@ -92,6 +103,12 @@ impl Player {
         }
     }
 
+    /// Switches to the speed kept for `mode`; call before a start, which replaces what plays.
+    pub fn use_mode(&mut self, mode: Option<Mode>) {
+        self.mode = mode;
+        self.speed = mode.map_or(1.0, |m| self.speeds[m as usize]);
+    }
+
     /// Next speed in the cycle 1× → 1.5× → 2×.
     pub fn cycle_speed(&mut self) {
         let i = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(0);
@@ -100,7 +117,12 @@ impl Player {
 
     /// `atempo` takes 0.5..2 in one pass, which covers every speed we offer.
     pub fn set_speed(&mut self, speed: f32) {
-        self.restart(|p| p.speed = speed.clamp(0.5, 2.0));
+        self.restart(|p| {
+            p.speed = speed.clamp(0.5, 2.0);
+            if let Some(m) = p.mode {
+                p.speeds[m as usize] = p.speed;
+            }
+        });
     }
 
     pub fn set_volume(&mut self, volume: f32) {

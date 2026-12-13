@@ -180,11 +180,16 @@ pub struct Settings {
     pub spellcheck: bool,
     /// Dictionaries in use, as codes (`en_US`, `uk_UA`…); `None` — the defaults for the languages.
     pub spell_langs: Option<Vec<String>>,
+    /// Playback speed of voice messages and of music, kept apart (`player::Mode`).
+    pub voice_speed: f32,
+    pub music_speed: f32,
+    /// Loudness of the player, 0..1.
+    pub volume: f32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None }
+        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None, voice_speed: 1.0, music_speed: 1.0, volume: 1.0 }
     }
 }
 
@@ -192,6 +197,11 @@ impl Default for Settings {
 pub const RECENT_EMOJI: usize = 30;
 pub const SCALES: [f32; 6] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 pub const TEXT_SIZES: [f32; 4] = [13.0, 15.0, 17.0, 19.0];
+
+/// A saved playback speed, kept to what `ffplay`'s `atempo` takes.
+fn speed(v: &str) -> f32 {
+    v.parse().unwrap_or(1.0f32).clamp(0.5, 2.0)
+}
 
 impl Settings {
     pub fn load() -> Self {
@@ -240,6 +250,9 @@ impl Settings {
                 "wallpaper" => s.wallpaper = crate::wallpaper::Spec::parse(v),
                 "skip_translate" => s.skip_translate = v.split_whitespace().map(str::to_owned).collect(),
                 "spellcheck" => s.spellcheck = flag,
+                "voice_speed" => s.voice_speed = speed(v),
+                "music_speed" => s.music_speed = speed(v),
+                "volume" => s.volume = v.parse().unwrap_or(1.0f32).clamp(0.0, 1.0),
                 "spell_langs" => s.spell_langs = Some(v.split_whitespace().map(str::to_owned).collect()),
                 "density" => {
                     s.density = match v {
@@ -263,7 +276,7 @@ impl Settings {
         let _ = std::fs::create_dir_all(&dir);
         let b = |v: bool| if v { "1" } else { "0" };
         let text = format!(
-            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\n{}",
+            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\nvoice_speed={}\nmusic_speed={}\nvolume={}\n{}",
             self.lang.code(),
             match self.theme {
                 Theme::System => "system",
@@ -297,6 +310,9 @@ impl Settings {
             self.emoji_tone,
             self.emoji_tones.iter().map(|(e, t)| format!("{e}:{t}")).collect::<Vec<_>>().join(" "),
             self.recent_emoji.join(" "),
+            self.voice_speed,
+            self.music_speed,
+            self.volume,
             self.spell_langs.as_ref().map(|l| format!("spell_langs={}\n", l.join(" "))).unwrap_or_default()
         );
         // Holds the local passcode hash, so owner-only.
