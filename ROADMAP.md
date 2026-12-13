@@ -223,7 +223,7 @@ Needs WebRTC and Telegram's protocol: FFI to `tgcalls` (C++) or pure Rust (`webr
 - ✅ Memory budget for pictures (192 MB): the least recently drawn ones that were off screen for 30 s are dropped and decoded again from the disk cache when they come back into view (`app/textures.rs`, `Cmd::ReloadImages`)
 - ✅ Backend tests on recorded server replies and CI: `backend/convert/tests.rs` feeds TL objects shaped like Telegram's replies (users, groups, supergroups, channels; entities with emoji and Cyrillic offsets, media kinds, forwards, replies, topics, service messages, reactions, buttons, restrictions) through grammers' update stream with a client that never connects; `.github/workflows/ci.yml` builds with `-D warnings` and runs the tests on Linux, Windows and macOS for every push and pull request, without the API key secrets
 - ✅ Error log to a file (`logs/errors.log`, owner-only, rotated at 512 KB): errors shown to the user, background failures and panics, the home folder written as `~`; Settings → Advanced → "Error log" copies a report (version, system, last 60 lines), opens the folder, clears it
-- ⬜ **P2** Updating the API layer together with grammers
+- ✅ **P2** Updating the API layer together with grammers: grammers 0.12 brings layer 233 (December 2026: dictation, HTML widgets, free-message links, on-chain gifts); the struct literals of our own raw requests and tests get the new optional fields, and a read-only probe on a real account checks sign-in and dialogs after each bump
 
 ## 17. Platforms and distribution
 
