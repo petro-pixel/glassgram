@@ -24,16 +24,21 @@ struct Editing {
 }
 
 impl App {
+    /// The tones are asked once per run, by the editor or by a summary's menu.
+    pub(super) fn want_ai_tones(&mut self) {
+        if !self.ai_compose.tones_asked {
+            self.ai_compose.tones_asked = true;
+            self.send(Cmd::LoadAiTones);
+        }
+    }
+
     pub(super) fn open_ai_compose(&mut self, peer: PeerId) {
         let source = self.draft.trim().to_owned();
         if source.is_empty() {
             return;
         }
         self.ai_compose.open = Some(Editing { peer, source, mode: AiMode::Proofread, result: None });
-        if !self.ai_compose.tones_asked {
-            self.ai_compose.tones_asked = true;
-            self.send(Cmd::LoadAiTones);
-        }
+        self.want_ai_tones();
         self.ai_compose_ask(AiMode::Proofread);
     }
 
@@ -53,6 +58,7 @@ impl App {
     }
 
     pub(super) fn on_ai_tones(&mut self, tones: Vec<AiTone>) {
+        self.ai_text_tones(&tones);
         self.ai_compose.tones = tones;
     }
 

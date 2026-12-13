@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Ui, UiBuilder, pos2, text::LayoutJob, vec2};
 use grammers_client::session::types::PeerId;
 
-use super::{App, SEARCH_DELAY, elided, kind_icon, namecolor};
+use super::{Action, App, SEARCH_DELAY, elided, kind_icon, namecolor};
 use crate::backend::{ChatDetails, ChatInfo, Sound, ChatKind, Cmd, Ev, ImgKey, MUTE_FOREVER, MediaKind, Member, MemberRole, Msg, SHARED_PAGE, SearchHit, SharedKind};
 use crate::format::Style;
 use crate::glass::{self, ACCENT, Glass, ink, ink_dim};
@@ -91,6 +91,9 @@ enum Do {
     MemberTag(Member),
     Photo(i32),
     Jump(Msg),
+    /// "→A" and the thumbs of a voice message's transcription.
+    Transcribe(Msg),
+    Rate(Msg, bool),
     Tab(Tab),
     Notify(i32, bool),
     Sound(crate::backend::Sound),
@@ -448,6 +451,8 @@ impl App {
             Do::OpenUrl(url) => self.open_link(&url),
             Do::Member(c) => self.open_found_chat(c),
             Do::Photo(id) => self.open_viewer(peer, id),
+            Do::Transcribe(m) => self.transcribe(m.peer, m.id),
+            Do::Rate(m, good) => self.rate_transcript(m.peer, m.id, good),
             Do::Jump(msg) => self.jump_to(&SearchHit { chat: chat.title.clone(), kind: chat.kind, msg }),
             Do::Tab(tab) => self.select_info_tab(tab),
             Do::Ttl(period) => self.send(Cmd::SetHistoryTtl { peer, period }),
@@ -784,6 +789,17 @@ impl App {
             _ => {
                 for m in &list.msgs {
                     let resp = shared_row(ui, m, kind);
+                    if kind == SharedKind::Voice {
+                        // "→A" at the row's right end, then the text under the row.
+                        let btn = Rect::from_center_size(pos2(resp.rect.right() - 28.0, resp.rect.center().y), vec2(34.0, 26.0));
+                        if let Some(Action::Transcribe(_)) = super::aitext::voice_button(ui, m, btn, false) {
+                            todo.push(Do::Transcribe(m.clone()));
+                        }
+                        match super::aitext::shared_note(ui, m) {
+                            Some(Action::RateTranscript(_, good)) => todo.push(Do::Rate(m.clone(), good)),
+                            _ => {}
+                        }
+                    }
                     if resp.clicked() {
                         match link_of(m).filter(|_| kind == SharedKind::Links) {
                             Some(url) => todo.push(Do::OpenUrl(url)),
@@ -1152,8 +1168,10 @@ fn shared_row(ui: &mut Ui, m: &Msg, kind: SharedKind) -> egui::Response {
         },
     };
     let x = rect.left() + 58.0;
-    p.galley(pos2(x, rect.top() + 9.0), elided(ui, &title, 14.0, ink(), rect.right() - x - 10.0), ink());
-    p.galley(pos2(x, rect.top() + 30.0), elided(ui, &sub, 12.5, ink_dim(), rect.right() - x - 10.0), ink_dim());
+    // Voice rows keep room for "→A".
+    let tail = if kind == SharedKind::Voice { 54.0 } else { 10.0 };
+    p.galley(pos2(x, rect.top() + 9.0), elided(ui, &title, 14.0, ink(), rect.right() - x - tail), ink());
+    p.galley(pos2(x, rect.top() + 30.0), elided(ui, &sub, 12.5, ink_dim(), rect.right() - x - tail), ink_dim());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

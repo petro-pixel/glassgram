@@ -13,8 +13,8 @@ pub(super) fn dictate(app: &mut App, path: &Path) {
     let _ = std::fs::remove_file(path);
     let text = l!("Буду за десять хвилин, замов мені капучино.", "I'll be there in ten minutes, order me a cappuccino.");
     let half = text.split_inclusive(' ').take(4).collect::<String>();
-    app.push_event(Ev::Dictated(Ok((1, Transcript { pending: true, text: half, trial: None }))));
-    app.push_event(Ev::Dictated(Ok((1, Transcript { pending: false, text: text.into(), trial: None }))));
+    app.push_event(Ev::Dictated(Ok((1, Transcript { pending: true, text: half, id: 1, trial: None }))));
+    app.push_event(Ev::Dictated(Ok((1, Transcript { pending: false, text: text.into(), id: 1, trial: None }))));
 }
 
 /// What the server lists for an ordinary account.

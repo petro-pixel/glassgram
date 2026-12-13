@@ -463,6 +463,16 @@ pub struct PollInfo {
     pub solution: Option<String>,
 }
 
+/// A finished transcription as the cache keeps it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SavedTranscript {
+    pub text: String,
+    /// The server's id of the transcription, for rating it.
+    pub id: i64,
+    /// Our thumb: `Some(true)` up, `Some(false)` down.
+    pub rated: Option<bool>,
+}
+
 /// A checklist (`messageMediaToDo`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TodoInfo {
@@ -757,6 +767,9 @@ pub struct Msg {
     /// A long post the server can summarize: the language it is written in.
     #[serde(default)]
     pub summary_lang: Option<String>,
+    /// A finished transcription of a voice or round video message, kept across restarts.
+    #[serde(default)]
+    pub transcript: Option<SavedTranscript>,
     /// A call's service message: drawn as a call card.
     #[serde(default)]
     pub call: Option<CallInfo>,
@@ -822,6 +835,7 @@ impl Msg {
             ttl: None,
             as_channel: false,
             summary_lang: None,
+            transcript: None,
             call: None,
             factcheck: None,
             rank: None,

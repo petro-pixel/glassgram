@@ -287,7 +287,9 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::Dictate(path) => dictation::dictate(app, &path),
         Cmd::LoadDictationLangs(peer) => dictation::langs(app, peer),
         Cmd::LoadBotPreviews(peer) => bot_previews::load(app, peer),
-        Cmd::Summarize { peer, id } => aitext::summarize(app, peer, id),
+        Cmd::Summarize { peer, id, to_lang, tone } => aitext::summarize(app, peer, id, to_lang, tone),
+        // Thumbs under a transcription: nothing to answer.
+        Cmd::RateTranscript { .. } => {}
         Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
         Cmd::LoadAiTones => aicompose::tones(app),
         Cmd::GiveawayInfo { peer, id } => giveaways::info(app, peer, id),
@@ -752,7 +754,7 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
                 bytes: 0,
             };
             msgs.push(Msg { id: 80, media: Some(media(MediaKind::Voice, 4.0, "", "")), ..base(22, "Olena") });
-            msgs.push(Msg { id: 81, media: Some(media(MediaKind::Voice, 3.0, "", "")), media_unread: true, ..base(22, "Olena") });
+            msgs.push(Msg { id: 81, media: Some(media(MediaKind::Voice, 3.0, "", "")), media_unread: true, transcript: Some(crate::backend::SavedTranscript { text: "Oh, and bring the charger, mine is dead.".into(), id: 7081, rated: None }), ..base(22, "Olena") });
             msgs.push(Msg { id: 82, media: Some(media(MediaKind::Audio, 5.0, "Glass Morning", "Glassgram")), ..base(23, "") });
             msgs.extend(music::messages(base(23, "Olena")));
             msgs.push(Msg {

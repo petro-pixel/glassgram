@@ -823,9 +823,8 @@ pub(super) fn bubble(
         cursor.y += card_h + 6.0;
     }
     if let Some(g) = heard {
-        let h = g.size().y;
-        p.galley(cursor, g, ink());
-        cursor.y += h + 6.0;
+        card_action = g.draw(ui, m, cursor).or(card_action);
+        cursor.y += g.size().y + 6.0;
     }
     if let Some(b) = &brief {
         card_action = b.draw(ui, m, cursor, block.x, body.as_ref().map_or(0.0, |b| b.size().y)).or(card_action);
@@ -1041,15 +1040,16 @@ pub(super) fn round_bubble(ui: &mut Ui, m: &Msg, tex: Option<&TextureHandle>, lo
     let mchip = Rect::from_min_size(pos2(r.right() - meta.size().x - 16.0, r.bottom() - meta.size().y - 6.0), meta.size() + vec2(12.0, 6.0));
     glass::glass(p, mchip, Glass::tinted(mchip.height() / 2.0, glass::chrome(), 120).frosted(1.0));
     p.galley(mchip.min + vec2(6.0, 3.0), meta, ink());
-    if let Some(g) = heard {
+    let mut rate = None;
+    if let Some(g) = &heard {
         let w = g.size().x + 28.0;
         let b = Rect::from_min_size(pos2(if m.out { r.right() - w } else { r.left() }, r.bottom() + 10.0), vec2(w, g.size().y + 18.0));
         glass::glass(p, b, Glass::tinted(18.0, glass::bubble_in().0, glass::bubble_in().1).frosted(1.0));
-        p.galley(b.min + vec2(14.0, 9.0), g, ink());
+        rate = g.draw(ui, m, b.min + vec2(14.0, 9.0));
     }
     // "→A" beside the circle, at its bottom, on the side away from the edge.
     let side = if m.out { r.left() - 40.0 } else { r.right() + 8.0 };
-    let mut action = aitext::voice_button(ui, m, Rect::from_min_size(pos2(side, r.bottom() - 32.0), vec2(32.0, 32.0)), true);
+    let mut action = aitext::voice_button(ui, m, Rect::from_min_size(pos2(side, r.bottom() - 32.0), vec2(32.0, 32.0)), true).or(rate);
     if !m.reactions.is_empty() {
         action = reaction_chips(ui, m.id, &m.reactions, r.left(), m.out, r.right()).or(action);
     }
