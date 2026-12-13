@@ -38,6 +38,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.8.1" date="2026-12-13">
+      <description>
+        <p>Telegram API layer 233; dictation that turns speech into text in the message field; a bot's preview screenshots in its info; name colours with background patterns, profile covers and emoji statuses for a chosen time; chat wallpapers from a file, for both sides and in channels, with the chat theme's colours in bubbles; communities in the chat list; a photo editor with straightening, a blur brush, an eraser and emoji, and editing GIFs and videos; custom emoji in reactions, tags and chat previews; fact checks for checkers and member tags; removing the message fee for one person, links for free messages and a group's message price; Settings fully usable with screen readers and the keyboard.</p>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-11-23">
       <description>
         <p>Telegram Business; an AI editor for drafts; stealth mode in stories; bot games, giveaways, invoices and ephemeral bot replies; communities; paid message settings; fact checks and member tags; Emoji 17; rich messages in the reader; sending a location or a contact; forwarding and commenting as a channel; whole-chat translation with album captions and a real language detector.</p>
