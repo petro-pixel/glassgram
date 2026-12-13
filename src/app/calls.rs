@@ -81,13 +81,13 @@ impl App {
         }
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
-        if ui.interact(screen, ui.scope_id().with("calls-bg"), Sense::click()).clicked() && self.calls.delete.is_none() {
+        if ui.interact(screen, ui.scope_id().with("calls-bg"), Sense::CLICK).clicked() && self.calls.delete.is_none() {
             self.calls.open = false;
             return;
         }
         let rect = Rect::from_center_size(screen.center(), vec2(screen.width().min(440.0) - 20.0, (screen.height() - 60.0).min(620.0)));
         glass::glass(ui.painter(), rect, Glass::panel(26.0).with_shadow());
-        ui.interact(rect, ui.scope_id().with("calls-panel"), Sense::click());
+        ui.interact(rect, ui.scope_id().with("calls-panel"), Sense::CLICK);
         let inner = rect.shrink(18.0);
         ui.painter().text(inner.left_top() + vec2(0.0, 12.0), Align2::LEFT_CENTER, l!("Дзвінки", "Calls"), FontId::proportional(17.0), ink());
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));

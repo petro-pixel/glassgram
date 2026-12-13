@@ -65,7 +65,8 @@ impl App {
                 ];
                 for (j, (label, on)) in toggles.into_iter().enumerate() {
                     let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
-                    if glass::button(ui, r, ("autodl", k, j), label, *on, true).clicked() {
+                    let resp = glass::button(ui, r, ("autodl", k, j), label, *on, true);
+                    if a11y::toggled(resp, *on, &format!("{title}: {label}")).clicked() {
                         *on = !*on;
                     }
                 }
@@ -78,7 +79,8 @@ impl App {
             for mb in VIDEO_LIMITS {
                 let label = if mb == 0 { l!("Будь-якого розміру", "Any size").to_owned() } else { format!("{mb} MB") };
                 let (r, _) = ui.allocate_exact_size(vec2(if mb == 0 { 150.0 } else { 76.0 }, 30.0), Sense::hover());
-                if glass::button(ui, r, ("autodl-mb", mb), &label, a.video_mb == mb, true).clicked() {
+                let resp = glass::button(ui, r, ("autodl-mb", mb), &label, a.video_mb == mb, true);
+                if a11y::picked(resp, a.video_mb == mb, &label).clicked() {
                     a.video_mb = mb;
                 }
             }

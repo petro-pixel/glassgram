@@ -34,7 +34,8 @@ impl App {
             let w = ((ui.available_width() - 12.0) / 3.0).clamp(90.0, 140.0);
             for (days, label) in periods() {
                 let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-                if glass::button(ui, r, ("account-ttl", days), label, current == days, true).clicked() && current != days {
+                let resp = glass::button(ui, r, ("account-ttl", days), label, current == days, true);
+                if a11y::picked(resp, current == days, label).clicked() && current != days {
                     set = Some(days);
                 }
             }

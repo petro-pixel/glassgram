@@ -79,7 +79,8 @@ impl App {
             let w = ((ui.available_width() - 18.0) / 4.0).clamp(80.0, 120.0);
             for (secs, label) in choices() {
                 let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-                if glass::button(ui, r, ("default-ttl", secs), label, current == secs, true).clicked() && current != secs {
+                let resp = glass::button(ui, r, ("default-ttl", secs), label, current == secs, true);
+                if a11y::picked(resp, current == secs, label).clicked() && current != secs {
                     set = Some(secs);
                 }
             }

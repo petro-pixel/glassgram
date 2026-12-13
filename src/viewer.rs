@@ -39,7 +39,16 @@ impl Viewer {
         let screen = ui.max_rect();
         let p = ui.painter().clone();
         p.rect_filled(screen, 0.0, Color32::from_black_alpha(225));
-        let bg = ui.interact(screen, ui.scope_id().with("viewer-bg"), Sense::click_and_drag());
+        // Clicks and drags, but no Tab stop: the backdrop is not a control.
+        let bg = ui.interact(screen, ui.scope_id().with("viewer-bg"), Sense::CLICK | Sense::DRAG);
+        let (n, total) = index;
+        // Screen readers: the viewer's heading, as a window title would be.
+        let mut title = if total > 1 { lf!("Фото {n} з {total}", "Photo {n} of {total}") } else { l!("Фото", "Photo").to_owned() };
+        if !caption.is_empty() {
+            title = format!("{title}: {caption}");
+        }
+        ui.interact(Rect::from_min_size(screen.min, vec2(1.0, 1.0)), ui.scope_id().with("viewer-title"), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Heading, true, &title));
         let mut action = None;
 
         // Buttons at the top right and arrows on the sides.
@@ -54,11 +63,14 @@ impl Viewer {
             let x = if left { screen.left() + 20.0 } else { screen.right() - 66.0 };
             Rect::from_min_size(pos2(x, screen.center().y - 23.0), vec2(46.0, 46.0))
         };
-        let (n, total) = index;
-        if n > 1 && glass::icon_button(ui, side(true), "viewer-prev", Icon::ChevronLeft, false, true).clicked() {
+        let named = |resp: egui::Response, name: &str| {
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+            resp
+        };
+        if n > 1 && named(glass::icon_button(ui, side(true), "viewer-prev", Icon::ChevronLeft, false, true), l!("Попереднє фото", "Previous photo")).clicked() {
             action = Some(ViewerAction::Prev);
         }
-        if n < total && glass::icon_button(ui, side(false), "viewer-next", Icon::ChevronRight, false, true).clicked() {
+        if n < total && named(glass::icon_button(ui, side(false), "viewer-next", Icon::ChevronRight, false, true), l!("Наступне фото", "Next photo")).clicked() {
             action = Some(ViewerAction::Next);
         }
 

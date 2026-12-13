@@ -147,7 +147,7 @@ impl App {
         let rows = self.accounts.list.len() as f32 + 1.0;
         let rect = Rect::from_min_size(self.accounts_menu.anchor.left_bottom() + vec2(-6.0, 8.0), vec2(260.0, rows * 44.0 + 16.0));
         glass::glass(ui.painter(), rect, Glass::panel(20.0).with_shadow());
-        ui.interact(rect, ui.scope_id().with("accounts-panel"), Sense::click());
+        ui.interact(rect, ui.scope_id().with("accounts-panel"), Sense::CLICK);
         let mut pick = None;
         let mut add = false;
         let mut y = rect.top() + 8.0;

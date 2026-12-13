@@ -25,7 +25,8 @@ impl App {
         }
         let none = self.settings.proxy.is_empty();
         let r = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover()).0;
-        if glass::button(ui, r, "proxy-none", l!("Без проксі", "No proxy"), none, true).clicked() && !none {
+        let resp = glass::button(ui, r, "proxy-none", l!("Без проксі", "No proxy"), none, true);
+        if a11y::picked(resp, none, l!("Без проксі", "No proxy")).clicked() && !none {
             self.use_proxy(String::new());
         }
         let mut remove = None;
@@ -33,9 +34,6 @@ impl App {
             let on = self.settings.proxy == link;
             let row = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover()).0;
             let pick = Rect::from_min_max(row.min, pos2(row.right() - 40.0, row.bottom()));
-            if glass::button(ui, pick, ("proxy", k), "", on, true).clicked() && !on {
-                self.use_proxy(link.clone());
-            }
             let (title, kind) = match Proxy::parse(&link) {
                 Ok(p) => (p.address(), p.kind()),
                 Err(_) => (link.clone(), "?"),
@@ -45,12 +43,17 @@ impl App {
                 Some(Some(Err(_))) => (lf!("{kind} · недоступний", "{kind} · unavailable"), glass::DANGER),
                 _ => (lf!("{kind} · перевірка…", "{kind} · checking…"), ink_dim()),
             };
+            let resp = glass::button(ui, pick, ("proxy", k), "", on, true);
+            if a11y::picked(resp, on, &format!("{title}, {state}")).clicked() && !on {
+                self.use_proxy(link.clone());
+            }
             let fg = if on { Color32::WHITE } else { ink() };
             let p = ui.painter();
-            p.text(pos2(pick.left() + 14.0, pick.top() + 13.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), fg);
-            p.text(pos2(pick.left() + 14.0, pick.top() + 31.0), Align2::LEFT_CENTER, state, FontId::proportional(12.0), if on { Color32::WHITE } else { color });
+            p.text(pos2(pick.left() + 14.0, pick.top() + 13.0), Align2::LEFT_CENTER, &title, FontId::proportional(14.0), fg);
+            p.text(pos2(pick.left() + 14.0, pick.top() + 31.0), Align2::LEFT_CENTER, &state, FontId::proportional(12.0), if on { Color32::WHITE } else { color });
             let del = Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), egui::Vec2::splat(32.0));
-            if glass::icon_button(ui, del, ("proxy-del", k), Icon::Trash, false, true).on_hover_text(l!("Видалити", "Delete")).clicked() {
+            let resp = glass::icon_button(ui, del, ("proxy-del", k), Icon::Trash, false, true);
+            if a11y::named(resp, &lf!("Видалити: {title}", "Delete: {title}")).on_hover_text(l!("Видалити", "Delete")).clicked() {
                 remove = Some(link);
             }
         }

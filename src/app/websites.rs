@@ -35,7 +35,8 @@ impl App {
             let sub = if s.place.is_empty() { s.active.clone() } else { format!("{} · {}", s.place, s.active) };
             p.galley(pos2(x, row.top() + 43.0), elided(ui, &sub, 12.0, ink_dim(), row.width() - 24.0), ink());
             let b = Rect::from_min_size(pos2(row.right() - 124.0, row.top() + 8.0), vec2(116.0, 32.0));
-            if glass::button(ui, b, ("web-logout", s.hash), l!("Відключити", "Disconnect"), false, true).clicked() {
+            let resp = glass::button(ui, b, ("web-logout", s.hash), l!("Відключити", "Disconnect"), false, true);
+            if a11y::named(resp, &lf!("Відключити: {title}", "Disconnect: {title}")).clicked() {
                 cmd = Some(Cmd::LogoutWebsite(s.hash));
             }
             ui.add_space(4.0);

@@ -82,7 +82,7 @@ impl App {
         let preview = vec2(preview_h * (W / H) as f32, preview_h);
         let panel = Rect::from_center_size(screen.center(), vec2(400.0, preview_h + 222.0));
         glass::glass(ui.painter(), panel, Glass::panel(24.0).with_shadow());
-        ui.interact(panel, ui.scope_id().with("user-qr-panel"), Sense::click());
+        ui.interact(panel, ui.scope_id().with("user-qr-panel"), Sense::CLICK);
         let inner = panel.shrink(18.0);
         ui.painter().text(inner.left_top(), Align2::LEFT_TOP, l!("QR-код", "QR code"), FontId::proportional(17.0), ink());
         let close = Rect::from_center_size(pos2(panel.right() - 30.0, panel.top() + 28.0), vec2(34.0, 34.0));
@@ -161,7 +161,7 @@ impl App {
     fn user_qr_none(&mut self, ui: &mut Ui, screen: Rect, own: bool, close: bool) {
         let panel = Rect::from_center_size(screen.center(), vec2(360.0, if own { 200.0 } else { 160.0 }));
         glass::glass(ui.painter(), panel, Glass::panel(24.0).with_shadow());
-        ui.interact(panel, ui.scope_id().with("user-qr-panel"), Sense::click());
+        ui.interact(panel, ui.scope_id().with("user-qr-panel"), Sense::CLICK);
         let inner = panel.shrink(18.0);
         let p = ui.painter();
         p.text(inner.left_top(), Align2::LEFT_TOP, l!("QR-код", "QR code"), FontId::proportional(17.0), ink());
