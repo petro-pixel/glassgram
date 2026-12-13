@@ -63,6 +63,8 @@ mod instant_view;
 pub use instant_view::{IvArticle, IvBlock, IvPage, IvText};
 pub use suggest::{BotCmd, CardKind, Mentionable, WebPageInfo};
 mod giveaways;
+mod games;
+pub use games::GameScore;
 mod invoices;
 mod ephemeral;
 mod communities;
@@ -399,6 +401,8 @@ pub enum Cmd {
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
     /// Where a giveaway stands for us (`payments.getGiveawayInfo`); answered with `Ev::GiveawayInfo`.
     GiveawayInfo { peer: PeerId, id: i32 },
+    /// The scoreboard of a game message (`messages.getGameHighScores`); answered with `Ev::GameScores`.
+    GameScores { peer: PeerId, id: i32 },
     /// A listed sticker or saved GIF.
     SendSticker { peer: PeerId, doc: i64, reply_to: Option<ReplyTo>, send_as: Option<PeerId> },
     /// Favourite and recent stickers and the installed sets, for the panel.
@@ -569,8 +573,16 @@ pub enum Cmd {
     SetEmojiStatus { id: Option<i64>, until: Option<i32> },
     /// Channels similar to this one, for its profile.
     LoadSimilarChannels(PeerId),
-    /// A bot's preview screenshots and clips, for its profile.
-    LoadBotPreviews(PeerId),
+    /// A bot's preview screenshots and clips in a language (empty: the default), for its profile.
+    LoadBotPreviews { peer: PeerId, lang: String },
+    /// A preview clip to play: downloaded, then `Ev::BotPreviewVideo`.
+    BotPreviewVideo { peer: PeerId, lang: String, id: i64 },
+    /// Our bot: adds a picture or clip to its previews.
+    BotPreviewAdd { peer: PeerId, lang: String, path: PathBuf },
+    /// Our bot: removes a preview.
+    BotPreviewDelete { peer: PeerId, lang: String, id: i64 },
+    /// Our bot: moves a preview to position `to`.
+    BotPreviewMove { peer: PeerId, lang: String, id: i64, to: usize },
     /// The chat's music files for the player queue (`messages.search` with the music filter).
     LoadMusic(PeerId),
     /// The music a user saved to their profile.
@@ -1062,8 +1074,11 @@ pub enum Ev {
     Gifts { peer: PeerId, gifts: Vec<Gift>, total: i32 },
     /// Recommended channels for a channel's profile; `total` counts those shown only with Premium.
     SimilarChannels { peer: PeerId, chats: Vec<ChatInfo>, total: i32 },
-    /// A bot's preview media; empty when it has none.
-    BotPreviews { peer: PeerId, previews: Vec<BotPreview> },
+    /// A bot's preview media in `lang`; empty when it has none. `langs` (the owner's view) are the
+    /// languages with a set of their own; `own`: the bot is ours to edit.
+    BotPreviews { peer: PeerId, previews: Vec<BotPreview>, langs: Vec<String>, lang: String, own: bool },
+    /// A preview clip downloaded for playing.
+    BotPreviewVideo { id: i64, path: PathBuf },
     /// A chat's music files, oldest first.
     Music { peer: PeerId, msgs: Vec<Msg> },
     /// A user's profile music in their order, and how many tracks there are in all.
@@ -1109,6 +1124,8 @@ pub enum Ev {
     EphemeralGone { peer: PeerId, ids: Vec<i32> },
     /// A giveaway's state for us in words, or the server's error.
     GiveawayInfo { peer: PeerId, id: i32, result: Result<String, String> },
+    /// A game's high scores, best first.
+    GameScores { peer: PeerId, id: i32, result: Result<Vec<GameScore>, String> },
     /// Fact checks by message id, from `messages.getFactCheck`.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
     /// Someone's tag in a group changed, ours or live; `name` finds their messages (they carry no sender id).
@@ -1540,6 +1557,7 @@ impl Worker {
             cmd @ (Cmd::Dictate(_) | Cmd::LoadDictationLangs(_)) => self.dictation_cmd(cmd).await,
             cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
+            cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
             cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
@@ -1564,7 +1582,7 @@ impl Worker {
             Cmd::LoadEffects => self.effects_cmd().await,
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,
-            cmd @ Cmd::LoadBotPreviews(_) => self.bot_previews_cmd(cmd).await,
+            cmd @ (Cmd::LoadBotPreviews { .. } | Cmd::BotPreviewVideo { .. } | Cmd::BotPreviewAdd { .. } | Cmd::BotPreviewDelete { .. } | Cmd::BotPreviewMove { .. }) => self.bot_previews_cmd(cmd).await,
             cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. } | Cmd::LoadSavedMusicIds | Cmd::SaveMusic { .. } | Cmd::ReportMusicListen { .. }) => self.music_cmd(cmd).await,
             cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => self.send_as_cmd(cmd).await,
             cmd @ (Cmd::OpenBotStart { .. } | Cmd::StartBot { .. }) => self.bot_start_cmd(cmd).await,

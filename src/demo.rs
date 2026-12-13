@@ -50,6 +50,7 @@ mod saved;
 mod contacts;
 mod manage;
 mod giveaways;
+mod games;
 mod ephemeral;
 mod communities;
 mod media;
@@ -287,13 +288,14 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::Transcribe { peer, id } => aitext::transcribe(app, peer, id),
         Cmd::Dictate(path) => dictation::dictate(app, &path),
         Cmd::LoadDictationLangs(peer) => dictation::langs(app, peer),
-        Cmd::LoadBotPreviews(peer) => bot_previews::load(app, peer),
+        cmd @ (Cmd::LoadBotPreviews { .. } | Cmd::BotPreviewVideo { .. } | Cmd::BotPreviewAdd { .. } | Cmd::BotPreviewDelete { .. } | Cmd::BotPreviewMove { .. }) => bot_previews::handle(app, cmd),
         Cmd::Summarize { peer, id, to_lang, tone } => aitext::summarize(app, peer, id, to_lang, tone),
         // Thumbs under a transcription: nothing to answer.
         Cmd::RateTranscript { .. } => {}
         Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
         Cmd::LoadAiTones => aicompose::tones(app),
         Cmd::GiveawayInfo { peer, id } => giveaways::info(app, peer, id),
+        Cmd::GameScores { peer, id } => games::scores(app, peer, id),
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),
         cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => communities::handle(app, cmd),
         cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. } | Cmd::SetMemberTag { .. }) => factcheck::handle(app, cmd),

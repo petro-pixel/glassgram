@@ -108,6 +108,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/backend/loader.rs`, `src/backend/convert.rs` | Background image downloads with a disk cache; Telegram objects → our types (tests on recorded server replies in `convert/tests.rs`) |
 | `src/backend/updates.rs`, `src/backend/upload.rs` | Live updates and QR login loops; sending files, downloads, media cache |
 | `src/backend/login.rs`, `src/backend/sessions.rs` | Signing in (phone or email code, binding a login email, 2FA, QR) and out; active sessions |
+| `src/app/games.rs`, `src/backend/games.rs` | Bot games: the high scores box (`messages.getGameHighScores`) and "Share game" in the message menu |
 | `src/backend/sending.rs`, `src/backend/scheduled.rs`, `src/backend/inline.rs` | Sending, editing, deleting, reactions, votes; scheduled messages; inline bots and buttons, bot games |
 | `src/backend/dialogs.rs`, `src/backend/folders.rs`, `src/backend/topics.rs`, `src/backend/comments.rs` | Chat list actions, folders, forum topics, channel comments |
 | `src/backend/account.rs`, `src/backend/outbox.rs` | Own profile, username and photo; one send attempt from the queue (text, or files uploaded in the background) |
@@ -119,7 +120,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/history.rs`, `src/app/bubbles.rs` | The open chat: history, header, overlays; drawing bubbles, albums, media cards, reactions |
 | `src/app/composer.rs`, `src/app/recording.rs` | The message field: text, files, stickers, emoji, inline bots; voice and round video recording |
 | `src/app/dictation.rs`, `src/backend/dictation.rs` | Dictation: a recording turned into text at the field's cursor (`transcribeAudioFile`), recognised languages |
-| `src/app/bot_previews.rs`, `src/backend/bot_previews.rs` | A bot's preview screenshots and clips in its info (`bots.getPreviewMedias`) |
+| `src/app/bot_previews.rs`, `src/backend/bot_previews.rs` | A bot's preview screenshots and clips in its info (`bots.getPreviewMedias`), opened full-size (clips loop), per language and editable for our own bots (`bots.getPreviewInfo`, add / move / delete) |
 | `src/app/media.rs`, `src/app/dialogs.rs` | Audio player, video clips, photo viewer; export, forward, schedule boxes |
 | `src/app/videoplayer.rs` | Video player: seek bar, volume, speed, full screen, picture-in-picture |
 | `src/backend/stream.rs` | Streaming large videos: a local HTTP server (127.0.0.1) serving byte ranges fetched from Telegram on demand |

@@ -44,6 +44,11 @@ pub(super) fn demo_details(peer: PeerId, kind: Option<ChatKind>) -> ChatDetails 
             if id == 5 {
                 d.birthday = Some(Birthday { day: 3, month: 9, year: None });
             }
+            // WeatherBot is vouched for by a bot and runs an affiliate program.
+            if id == 6 {
+                d.verification = Some((9003, l!("Підтверджено Glass Verify: офіційний бот погоди", "Verified by Glass Verify: the official weather bot").into()));
+                d.referral = Some((150, Some(12)));
+            }
             if id == business::SHOP {
                 d.business = Some(business::shop_info());
                 d.about = "Specialty coffee and pastries. Order ahead in this chat ☕".into();

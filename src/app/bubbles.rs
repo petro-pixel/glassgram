@@ -71,8 +71,16 @@ pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, saved:
             *action = Some(Action::SaveMusic(m.id));
         }
     }
-    if !protected && glass::menu_button(ui, Icon::Forward, l!("Переслати", "Forward")).clicked() {
-        *action = Some(Action::Forward(m.id));
+    // A game's own wording, as in Telegram Desktop: sharing it is forwarding its message.
+    let game = m.webpage.as_ref().is_some_and(|w| w.card == backend::CardKind::Game);
+    if game && m.id > 0 && glass::menu_button(ui, Icon::Star, l!("Таблиця рекордів", "High scores")).clicked() {
+        *action = Some(Action::GameScores(m.id));
+    }
+    if !protected {
+        let (icon, label) = if game { (Icon::Export, l!("Поділитися грою", "Share game")) } else { (Icon::Forward, l!("Переслати", "Forward")) };
+        if glass::menu_button(ui, icon, label).clicked() {
+            *action = Some(Action::Forward(m.id));
+        }
     }
     if glass::menu_button(ui, Icon::Select, l!("Вибрати", "Select")).clicked() {
         *action = Some(Action::Pick(m.id));

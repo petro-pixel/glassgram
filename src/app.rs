@@ -123,6 +123,7 @@ mod namecolor;
 mod aitext;
 mod aicompose;
 mod giveaways;
+mod games;
 mod ephemeral;
 mod communities;
 mod communities_edit;
@@ -277,6 +278,8 @@ enum Action {
     Game(i32),
     /// "Learn more" about the message's giveaway.
     Giveaway(i32),
+    /// The high scores of the message's game.
+    GameScores(i32),
     /// Add or change a channel post's fact check (checkers only).
     FactCheck(i32),
 }
@@ -656,6 +659,7 @@ pub struct App {
     ai_text: aitext::AiText,
     ai_compose: aicompose::AiCompose,
     giveaway: giveaways::GiveawayBox,
+    game: games::GameBox,
     ephemeral: ephemeral::Ephemeral,
     communities: communities::Communities,
     fact_checks: factcheck::FactChecks,
@@ -968,6 +972,7 @@ impl App {
             ai_text: aitext::AiText::default(),
             ai_compose: aicompose::AiCompose::default(),
             giveaway: giveaways::GiveawayBox::default(),
+            game: games::GameBox::default(),
             ephemeral: ephemeral::Ephemeral::default(),
             communities: communities::Communities::default(),
             fact_checks: factcheck::FactChecks::default(),
@@ -1251,11 +1256,13 @@ impl App {
             Ev::Transcribed { peer, id, result } => self.on_transcribed(peer, id, result),
             Ev::Dictated(result) => self.on_dictated(result),
             Ev::DictationLangs { peer, langs } => self.on_dictation_langs(peer, langs),
-            Ev::BotPreviews { peer, previews } => self.on_bot_previews(peer, previews),
+            Ev::BotPreviews { peer, previews, langs, lang, own } => self.on_bot_previews(peer, previews, langs, lang, own),
+            Ev::BotPreviewVideo { id, path } => self.on_bot_preview_video(id, path),
             Ev::Summarized { peer, id, result } => self.on_summarized(peer, id, result),
             Ev::AiComposed { draft, mode, result } => self.on_ai_composed(draft, mode, result),
             Ev::AiTones(tones) => self.on_ai_tones(tones),
             Ev::GiveawayInfo { peer, id, result } => self.on_giveaway_info(peer, id, result),
+            Ev::GameScores { peer, id, result } => self.on_game_scores(peer, id, result),
             Ev::Ephemeral(m) => self.on_ephemeral(m),
             Ev::Communities(list) => self.on_communities(list),
             Ev::CommunityChats { id, about, chats } => self.on_community_chats(id, about, chats),
@@ -1604,7 +1611,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
+            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) | Action::GameScores(_) => {}
         }
     }
 
@@ -1823,6 +1830,7 @@ impl eframe::App for App {
             self.export_view(ui);
         }
         self.wallpaper_picker_view(ui);
+        self.bot_preview_viewer(ui);
         self.info_confirm_view(ui);
         self.opening_view(ui);
         self.web_app_ask_view(ui);
