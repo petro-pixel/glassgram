@@ -409,12 +409,24 @@ pub fn glass_shapes(ppp: f32, rect: Rect, g: Glass) -> Vec<Shape> {
         let shadow = Shadow { offset: [0, 12], blur: 40, spread: 0, color: Color32::from_black_alpha(if is_light() { 34 } else { 70 }) };
         push(&mut out, shadow.as_shape(rect, CornerRadius::same(r.min(255.0) as u8)));
     }
-    if g.blur > 0.0 && gpu() && !solid() {
-        push(&mut out, crate::blur::panel_callback(rect, r, g.blur, 16.0));
-    }
-
     let pts = rounded_points(rect, r, ppp);
     let (tr, tg, tb, ta) = g.tint.to_srgba_unmultiplied().into();
+    // On the GPU the shader draws the whole slab: lens, tint, rim light and depth.
+    if g.blur > 0.0 && gpu() && !solid() {
+        // A neutral tint (white, the chrome tone) used to be the frosting that kept text readable;
+        // the shader now leans the glass away from what's under it, so the tint only colours it.
+        let rgb = Color32::from_rgb(tr, tg, tb);
+        let neutral = rgb == Color32::WHITE || rgb == chrome();
+        let a = if neutral { ta as f32 * 0.45 } else { ta as f32 };
+        // "Increase contrast" draws its denser tint over the glass below.
+        let tint = if contrast() { Color32::TRANSPARENT } else { Color32::from_rgba_unmultiplied(tr, tg, tb, a as u8) };
+        let look = crate::blur::Look { opacity: g.blur, clear: false, light: is_light(), tint, adapt: if contrast() { 1.0 } else { 0.85 } };
+        push(&mut out, crate::blur::panel_callback(rect, r, 16.0, look));
+        if contrast() {
+            plain(&mut out, rect, ppp, pts, g.tint);
+        }
+        return out;
+    }
     if solid() || contrast() {
         plain(&mut out, rect, ppp, pts, g.tint);
         return out;

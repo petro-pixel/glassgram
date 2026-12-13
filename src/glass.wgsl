@@ -96,6 +96,9 @@ fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
 }
 
 // ───────────── Glass panel ─────────────
+// A slab of glass with a rounded rim, as in Apple's Liquid Glass: the flat top magnifies a little,
+// the rim works as a lens that squeezes in what lies just outside, the light runs along the edge,
+// and the glass keeps the text on it legible by leaning darker or lighter against what's under it.
 
 struct PanelU {
     rect: vec4<f32>,      // min.x, min.y, max.x, max.y in pixels
@@ -104,29 +107,53 @@ struct PanelU {
     opacity: f32,
     refract: f32,
     ppp: f32,
-    _pad: vec2<f32>,
+    clear: f32,           // 1: the clear variant, 0: regular (frosted)
+    light: f32,           // 1 in the light theme (dark text)
+    tint: vec4<f32>,      // straight alpha
+    adapt: f32,
+    _p0: f32,
+    _p1: f32,
+    _p2: f32,
 };
 @group(0) @binding(4) var blur_tex: texture_2d<f32>;
 @group(0) @binding(5) var blur_smp: sampler;
 @group(0) @binding(6) var<uniform> panel: PanelU;
 @group(0) @binding(10) var sharp_tex: texture_2d<f32>;
 @group(0) @binding(11) var sharp_smp: sampler;
+@group(0) @binding(13) var mid_tex: texture_2d<f32>;
+@group(0) @binding(14) var mid_smp: sampler;
+
+struct PanelOut {
+    @builtin(position) pos: vec4<f32>,
+    // Mean brightness of what lies under the whole panel.
+    @location(0) @interpolate(flat) area: f32,
+};
+
+fn luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+}
 
 @vertex
-fn vs_panel(@builtin(vertex_index) i: u32) -> VsOut {
+fn vs_panel(@builtin(vertex_index) i: u32) -> PanelOut {
     let corners = array<vec2<f32>, 6>(
         vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
         vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0));
     let c = corners[i];
     let px = mix(panel.rect.xy - 1.0, panel.rect.zw + 1.0, c);
-    var o: VsOut;
+    var o: PanelOut;
     o.pos = vec4<f32>(px.x / panel.screen.x * 2.0 - 1.0, 1.0 - px.y / panel.screen.y * 2.0, 0.0, 1.0);
-    o.uv = c;
+    // A few taps of the blurred background, once per vertex rather than per pixel.
+    let k = (panel.rect.zw - panel.rect.xy) * 0.5 / panel.screen * 0.55;
+    let pc = (panel.rect.xy + panel.rect.zw) * 0.5 / panel.screen;
+    o.area = 0.25 * (luma(textureSampleLevel(blur_tex, blur_smp, pc + vec2<f32>(-k.x, -k.y), 0.0).rgb)
+        + luma(textureSampleLevel(blur_tex, blur_smp, pc + vec2<f32>(k.x, -k.y), 0.0).rgb)
+        + luma(textureSampleLevel(blur_tex, blur_smp, pc + vec2<f32>(-k.x, k.y), 0.0).rgb)
+        + luma(textureSampleLevel(blur_tex, blur_smp, pc + vec2<f32>(k.x, k.y), 0.0).rgb));
     return o;
 }
 
 @fragment
-fn fs_panel(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_panel(in: PanelOut) -> @location(0) vec4<f32> {
     let p = in.pos.xy;
     let c = (panel.rect.xy + panel.rect.zw) * 0.5;
     let b = (panel.rect.zw - panel.rect.xy) * 0.5;
@@ -149,45 +176,70 @@ fn fs_panel(in: VsOut) -> @location(0) vec4<f32> {
         n = vec2<f32>(0.0, sign(rel.y));
     }
 
-    // The panel is a slab of glass with a rounded (convex) rim, like Apple's Liquid Glass: the rim
-    // bends the light, so the background just outside is pulled in at the very edge, and the flat
-    // middle magnifies a little. `s` runs from 0 at the edge to 1 where the rim meets the flat top.
-    let band = max(min(r * 1.25, 30.0 * panel.ppp), 1.0);
-    let s = clamp(-d / band, 0.0, 1.0);
-    // Slope of the rounded rim: steep at the edge, flat inside, no kink where they meet.
-    let e = 1.0 - s;
-    let slope = e * e * (3.0 - 2.0 * e);
-    let bend = slope * panel.refract * 2.2 * panel.ppp;
-    let zoom = 0.97;
-    let base = (c + rel * zoom) / panel.screen;
+    // The rim in profile is a quarter circle `band` wide: `x` runs from 0 where it leaves the flat
+    // top to 1 at the edge, `h` is its height. Small capsules are all rim, like a drop.
+    let band = max(min(r, 26.0 * panel.ppp), 1.0);
+    let x = clamp(1.0 + d / band, 0.0, 1.0);
+    let h = sqrt(max(1.0 - x * x, 0.0));
+    // How far a ray is bent grows fast toward the edge, where the rim is steepest.
+    let lens = 1.0 - h;
+    let bend = lens * panel.refract * 2.0 * panel.ppp;
+    // The flat top magnifies a little; the rim pulls in what lies just outside the glass.
+    let base = (c + rel * 0.96) / panel.screen;
     let off = n * bend / panel.screen;
     // Dispersion grows with the bend: colour fringes only on the rim, as in real glass.
-    let disp = 0.18 * slope;
-    let frost = vec3<f32>(
-        textureSample(blur_tex, blur_smp, base + off * (1.0 + disp)).r,
-        textureSample(blur_tex, blur_smp, base + off).g,
-        textureSample(blur_tex, blur_smp, base + off * (1.0 - disp)).b);
-    let clear = vec3<f32>(
+    let disp = 0.16 * lens;
+    // Fringes would be lost in the frost: only the sharp layer splits the colours.
+    let heavy = textureSample(blur_tex, blur_smp, base + off).rgb;
+    let mid = textureSample(mid_tex, mid_smp, base + off).rgb;
+    let sharp = vec3<f32>(
         textureSample(sharp_tex, sharp_smp, base + off * (1.0 + disp)).r,
         textureSample(sharp_tex, sharp_smp, base + off).g,
         textureSample(sharp_tex, sharp_smp, base + off * (1.0 - disp)).b);
-    // The rim is clear glass, the middle frosted.
-    let col = mix(frost, clear, smoothstep(0.15, 0.85, slope) * 0.85);
+    // Regular glass is frosted; clear glass only softens. Toward the edge both turn clear, so the
+    // lensed content reads through the rim.
+    let frost = mix(mix(mid, heavy, 0.65), mix(sharp, mid, 0.55), panel.clear);
+    var col = mix(frost, sharp, smoothstep(0.06, 0.55, lens) * 0.85);
 
-    // "Vibrancy": a bit of saturation and light, like real glass.
-    let lum = dot(col, vec3<f32>(0.299, 0.587, 0.114));
-    var outc = mix(vec3<f32>(lum), col, 1.35) * 1.06;
-    // Fresnel: the rim reflects more of the light around it.
-    outc += vec3<f32>(pow(e, 4.0) * 0.10);
-    // The rim catches the light from the top left and lets the opposite side fall into shade.
-    let light = normalize(vec2<f32>(-0.45, -0.9));
-    let facing = dot(n, light);
-    let rim = smoothstep(0.55, 0.0, s);
-    outc += vec3<f32>(pow(max(facing, 0.0), 3.0) * rim * rim * 0.22);
-    outc *= 1.0 - pow(max(-facing, 0.0), 2.0) * rim * 0.10;
-    outc = clamp(outc, vec3<f32>(0.0), vec3<f32>(1.0));
+    // "Vibrancy": glass lifts the colour of what's under it a little.
+    col = clamp(mix(vec3<f32>(luma(col)), col, 1.25), vec3<f32>(0.0), vec3<f32>(1.0));
+
+    // Legibility: the glass weighs what lies under the whole panel and under this pixel, and leans
+    // away from it — darker under light text, lighter under dark text — so the theme's text stays
+    // readable on any content.
+    let under = mix(luma(heavy), in.area, 0.5);
+    let adapt = clamp(panel.adapt, 0.0, 1.0);
+    if (panel.light > 0.5) {
+        // Dark text: keep the glass at least this light.
+        let lo = 0.74;
+        let lack = max(lo - under, 0.0) / max(1.0 - under, 0.05);
+        col = 1.0 - (1.0 - col) * (1.0 - lack * adapt);
+    } else {
+        // Light text: keep the glass at most this light.
+        let hi = 0.30;
+        let excess = max(under - hi, 0.0) / max(under, 0.05);
+        // Dark glass still catches a little light: a faint sheen sets it off from the background.
+        col = col * (1.0 - excess * adapt) + vec3<f32>(0.035);
+    }
+    // The tint: the glass's own colour.
+    col = mix(col, panel.tint.rgb, panel.tint.a);
+
+    // Light from the top left and a little in front. A thin line along the very edge catches it
+    // where the rim faces the light, and the opposite side lights up from inside the slab; just
+    // inside the edge the glass curves away, so a soft glow follows the rim and the far side falls
+    // into a shade — the slab's depth.
+    let l2 = normalize(vec2<f32>(-0.5, -0.86));
+    let facing = dot(n, l2);
+    let front = pow(max(facing, 0.0), 1.6);
+    let back = pow(max(-facing, 0.0), 2.0);
+    let line = clamp(1.0 + d / (1.4 * panel.ppp), 0.0, 1.0);
+    let glow = pow(x, 3.0);
+    let spec = line * line * (0.14 + 0.70 * front + 0.40 * back) + glow * (0.18 * front + 0.08 * back);
+    let shade = glow * (0.02 + 0.12 * back) + panel.light * pow(x, 2.0) * 0.06;
+    col = col * (1.0 - shade) + vec3<f32>(spec);
+    col = clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
     let a = mask * panel.opacity;
-    return vec4<f32>(outc * a, a);
+    return vec4<f32>(col * a, a);
 }
 
 // ───────────── Chat wallpaper ─────────────

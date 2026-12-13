@@ -206,7 +206,7 @@ Needs WebRTC and Telegram's protocol: FFI to `tgcalls` (C++) or pure Rust (`webr
 - ✅ Exporting a single chat's history (HTML and JSON)
 
 ## 15. Interface and "liquid glass"
-- ✅ Glass panels, buttons, fields, bubbles, avatars, live background, GPU blur, light and dark themes
+- ✅ Glass panels, buttons, fields, bubbles, avatars, live background, GPU blur, light and dark themes. Liquid Glass material (`glass.wgsl`): each panel is a slab with a quarter-circle rim that works as a lens (the flat top magnifies slightly, the rim squeezes in what lies just outside, clear and with a little dispersion), the light runs along the edge where it faces the top-left light and on the opposite side from inside, the far rim falls into shade; regular glass mixes a light and a heavy frost (the first blur round is kept, no extra pass). The glass is content-adaptive: the shader averages the blurred background under the panel and under each pixel and leans darker under light text or lighter under dark text, so neutral tints are now only a colour cast; the tint, rim and depth are drawn by the shader instead of CPU meshes
 - ✅ Vector icons (Lucide), icons in context menus as in Telegram Desktop, anti-aliasing for the screen density, built-in font
 - ✅ Hotkeys as in Telegram Desktop: Ctrl+F (search in chat, or chat list), Ctrl+K (chat list search), Ctrl+1…8 folder by position and Ctrl+9 the last one, Alt+↑/↓, Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PgUp/PgDn (previous/next chat), Esc (close the topmost panel → clear search → close the chat), Ctrl+E or ↑ in an empty composer (edit the last own message)
 - ✅ Glass context menus, submenus, drop-down lists and tooltips: at the end of each frame the flat egui popup frames are swapped for glass (`glass::glass_popups`)

@@ -54,7 +54,26 @@ struct PanelU {
     opacity: f32,
     refract: f32,
     ppp: f32,
-    _pad: [f32; 2],
+    /// 1 for the clear variant (lightly softened, over media), 0 for regular frosted glass.
+    clear: f32,
+    /// 1 in the light theme: text on glass is dark there.
+    light: f32,
+    /// The glass's colour, straight alpha.
+    tint: [f32; 4],
+    /// How hard the glass keeps text legible over what's under it ("Increase contrast" raises it).
+    adapt: f32,
+    _pad: [f32; 3],
+}
+
+/// How a glass panel looks: what `glass.rs` hands the shader.
+#[derive(Clone, Copy)]
+pub struct Look {
+    /// Opacity of the whole glass layer.
+    pub opacity: f32,
+    pub clear: bool,
+    pub light: bool,
+    pub tint: egui::Color32,
+    pub adapt: f32,
 }
 
 #[repr(C)]
@@ -113,10 +132,18 @@ struct Targets {
     panel_content_bind: wgpu::BindGroup,
     a: wgpu::TextureView,
     b: wgpu::TextureView,
+    /// The first of the two blur rounds, kept: clear glass and the lens rim show this lighter frost.
+    m: wgpu::TextureView,
+    /// The same for the content chain.
+    cm: wgpu::TextureView,
     bg_bind: wgpu::BindGroup,
     full_bind: wgpu::BindGroup,
     a_h_bind: wgpu::BindGroup,
+    m_h_bind: wgpu::BindGroup,
+    cm_h_bind: wgpu::BindGroup,
     b_v_bind: wgpu::BindGroup,
+    /// The second blur round samples wider, for a deeper frost at the same cost.
+    b_v2_bind: wgpu::BindGroup,
     panel_bind: wgpu::BindGroup,
 }
 
@@ -133,6 +160,8 @@ pub struct GlassGpu {
     bg_ubuf: wgpu::Buffer,
     blur_h: wgpu::Buffer,
     blur_v: wgpu::Buffer,
+    blur_h2: wgpu::Buffer,
+    blur_v2: wgpu::Buffer,
     panel_ubuf: wgpu::Buffer,
     targets: Option<Targets>,
     panel_count: u32,
@@ -161,10 +190,10 @@ pub fn background_callback(rect: Rect, time: f32, light: bool) -> egui::PaintCal
     egui_wgpu::Callback::new_paint_callback(rect, BgCallback { time, light })
 }
 
-pub fn panel_callback(rect: Rect, radius: f32, opacity: f32, refract: f32) -> egui::PaintCallback {
+pub fn panel_callback(rect: Rect, radius: f32, refract: f32, look: Look) -> egui::PaintCallback {
     egui_wgpu::Callback::new_paint_callback(
         rect,
-        PanelCallback { rect, radius, opacity, refract, content: content::over_content(rect), idx: AtomicU32::new(u32::MAX) },
+        PanelCallback { rect, radius, refract, look, content: content::over_content(rect), idx: AtomicU32::new(u32::MAX) },
     )
 }
 
@@ -181,11 +210,12 @@ fn uniform_entry(binding: u32, dynamic: bool, size: u64) -> wgpu::BindGroupLayou
     }
 }
 
+/// A texture and its sampler; the panel's vertex shader reads the blurred background too.
 fn tex_entries(tex: u32) -> [wgpu::BindGroupLayoutEntry; 2] {
     [
         wgpu::BindGroupLayoutEntry {
             binding: tex,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
@@ -195,7 +225,7 @@ fn tex_entries(tex: u32) -> [wgpu::BindGroupLayoutEntry; 2] {
         },
         wgpu::BindGroupLayoutEntry {
             binding: tex + 1,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         },
@@ -221,9 +251,10 @@ impl GlassGpu {
         let [p0, p1] = tex_entries(4);
         // The sharp background too: the clear rim refracts it, only the middle is frosted.
         let [p2, p3] = tex_entries(10);
+        let [p4, p5] = tex_entries(13);
         let panel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glass-panel"),
-            entries: &[p0, p1, uniform_entry(6, true, size_of::<PanelU>() as u64), p2, p3],
+            entries: &[p0, p1, uniform_entry(6, true, size_of::<PanelU>() as u64), p2, p3, p4, p5],
         });
 
         let [w0, w1] = tex_entries(7);
@@ -335,6 +366,8 @@ impl GlassGpu {
             bg_ubuf: ubuf("glass-bg-u", size_of::<BgU>() as u64),
             blur_h: ubuf("glass-blur-h", size_of::<BlurU>() as u64),
             blur_v: ubuf("glass-blur-v", size_of::<BlurU>() as u64),
+            blur_h2: ubuf("glass-blur-h2", size_of::<BlurU>() as u64),
+            blur_v2: ubuf("glass-blur-v2", size_of::<BlurU>() as u64),
             panel_ubuf: ubuf("glass-panel-u", PANEL_STRIDE * MAX_PANELS as u64),
             targets: None,
             panel_count: 0,
@@ -414,8 +447,12 @@ impl GlassGpu {
         let a = tex("glass-a", sw, sh);
         let b = tex("glass-b", sw, sh);
         let c = tex("glass-c", sw, sh);
+        let m = tex("glass-m", sw, sh);
+        let cm = tex("glass-cm", sw, sh);
         queue.write_buffer(&self.blur_h, 0, bytemuck::bytes_of(&BlurU { dir: [1.0 / sw as f32, 0.0], _pad: [0.0; 2] }));
         queue.write_buffer(&self.blur_v, 0, bytemuck::bytes_of(&BlurU { dir: [0.0, 1.0 / sh as f32], _pad: [0.0; 2] }));
+        queue.write_buffer(&self.blur_h2, 0, bytemuck::bytes_of(&BlurU { dir: [1.5 / sw as f32, 0.0], _pad: [0.0; 2] }));
+        queue.write_buffer(&self.blur_v2, 0, bytemuck::bytes_of(&BlurU { dir: [0.0, 1.5 / sh as f32], _pad: [0.0; 2] }));
 
         let tex_bind = |view: &wgpu::TextureView, u: &wgpu::Buffer| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -428,8 +465,8 @@ impl GlassGpu {
                 ],
             })
         };
-        // A panel samples a blurred texture, and at its clear rim the sharp one.
-        let panel_bind = |blurred: &wgpu::TextureView, sharp: &wgpu::TextureView| {
+        // A panel samples a blurred texture, a lightly blurred one, and at its clear rim the sharp one.
+        let panel_bind = |blurred: &wgpu::TextureView, sharp: &wgpu::TextureView, mid: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.panel_layout,
@@ -446,6 +483,8 @@ impl GlassGpu {
                     },
                     wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(sharp) },
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(mid) },
+                    wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 ],
             })
         };
@@ -458,16 +497,21 @@ impl GlassGpu {
             }),
             full_bind: tex_bind(&full, &self.blur_h),
             a_h_bind: tex_bind(&a, &self.blur_h),
+            m_h_bind: tex_bind(&m, &self.blur_h2),
+            cm_h_bind: tex_bind(&cm, &self.blur_h2),
             b_v_bind: tex_bind(&b, &self.blur_v),
-            panel_bind: panel_bind(&a, &full),
+            b_v2_bind: tex_bind(&b, &self.blur_v2),
+            panel_bind: panel_bind(&a, &full, &m),
             content_bind: tex_bind(&content, &self.blur_h),
             c_h_bind: tex_bind(&c, &self.blur_h),
-            panel_content_bind: panel_bind(&c, &content),
+            panel_content_bind: panel_bind(&c, &content, &cm),
             full,
             content,
             a,
             b,
             c,
+            m,
+            cm,
         };
         self.targets = Some(targets);
     }
@@ -521,10 +565,10 @@ impl GlassGpu {
             }
         }
         fullscreen_pass(enc, &t.c, &self.copy_pipe, &t.content_bind);
-        for _ in 0..2 {
-            fullscreen_pass(enc, &t.b, &self.blur_pipe, &t.c_h_bind);
-            fullscreen_pass(enc, &t.c, &self.blur_pipe, &t.b_v_bind);
-        }
+        fullscreen_pass(enc, &t.b, &self.blur_pipe, &t.c_h_bind);
+        fullscreen_pass(enc, &t.cm, &self.blur_pipe, &t.b_v_bind);
+        fullscreen_pass(enc, &t.b, &self.blur_pipe, &t.cm_h_bind);
+        fullscreen_pass(enc, &t.c, &self.blur_pipe, &t.b_v2_bind);
         true
     }
 }
@@ -588,11 +632,12 @@ impl CallbackTrait for BgCallback {
             rp.set_bind_group(0, &w.bind, &[]);
             rp.draw(0..6, 0..1);
         }
+        // Two blur rounds; the first one's result is kept in `m` (no extra pass).
         fullscreen_pass(enc, &t.a, &gpu.copy_pipe, &t.full_bind);
-        for _ in 0..2 {
-            fullscreen_pass(enc, &t.b, &gpu.blur_pipe, &t.a_h_bind);
-            fullscreen_pass(enc, &t.a, &gpu.blur_pipe, &t.b_v_bind);
-        }
+        fullscreen_pass(enc, &t.b, &gpu.blur_pipe, &t.a_h_bind);
+        fullscreen_pass(enc, &t.m, &gpu.blur_pipe, &t.b_v_bind);
+        fullscreen_pass(enc, &t.b, &gpu.blur_pipe, &t.m_h_bind);
+        fullscreen_pass(enc, &t.a, &gpu.blur_pipe, &t.b_v2_bind);
         let layer = content::LAYER.lock().unwrap_or_else(|e| e.into_inner()).take();
         let ready = layer.is_some_and(|l| gpu.paint_content(device, queue, screen, enc, &l));
         gpu.content_ready = ready;
@@ -613,8 +658,8 @@ impl CallbackTrait for BgCallback {
 struct PanelCallback {
     rect: Rect,
     radius: f32,
-    opacity: f32,
     refract: f32,
+    look: Look,
     /// Painted over the chat content, so it samples the content's blur.
     content: bool,
     idx: AtomicU32,
@@ -640,10 +685,15 @@ impl CallbackTrait for PanelCallback {
             rect: [self.rect.min.x * ppp, self.rect.min.y * ppp, self.rect.max.x * ppp, self.rect.max.y * ppp],
             screen: [screen.size_in_pixels[0] as f32, screen.size_in_pixels[1] as f32],
             radius: self.radius * ppp,
-            opacity: self.opacity,
+            opacity: self.look.opacity,
             refract: self.refract,
             ppp,
-            _pad: [0.0; 2],
+            clear: if self.look.clear { 1.0 } else { 0.0 },
+            light: if self.look.light { 1.0 } else { 0.0 },
+            // Gamma space, like every colour in the shader.
+            tint: self.look.tint.to_srgba_unmultiplied().map(|c| c as f32 / 255.0),
+            adapt: self.look.adapt,
+            _pad: [0.0; 3],
         };
         queue.write_buffer(&gpu.panel_ubuf, idx as u64 * PANEL_STRIDE, bytemuck::bytes_of(&u));
         self.idx.store(idx, Ordering::Relaxed);
@@ -665,3 +715,4 @@ impl CallbackTrait for PanelCallback {
         rp.draw(0..6, 0..1);
     }
 }
+
