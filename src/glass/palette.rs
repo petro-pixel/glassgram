@@ -30,9 +30,38 @@ type Option3 = (i32, Vec<u32>, Vec<u32>);
 struct Server {
     names: Vec<Option3>,
     profiles: Vec<Option3>,
+    /// Colours of collectible gifts, which come with the peer instead of from a list.
+    collectibles: Vec<Option3>,
 }
 
-static SERVER: RwLock<Server> = RwLock::new(Server { names: Vec::new(), profiles: Vec::new() });
+static SERVER: RwLock<Server> = RwLock::new(Server { names: Vec::new(), profiles: Vec::new(), collectibles: Vec::new() });
+
+/// Collectible colours take indices from here up, far above the server's small ones.
+const COLLECTIBLE: i32 = 1 << 24;
+/// A long session meets few gifts; the cap only guards against a flood of them.
+const COLLECTIBLES_MAX: usize = 512;
+
+/// The index of a collectible colour. A gift's name colours and its status cover differ, so
+/// `status` keeps them apart.
+pub fn collectible_index(id: i64, status: bool) -> i32 {
+    COLLECTIBLE + (id as u64 % (1 << 29)) as i32 * 2 + status as i32
+}
+
+/// Collectibles are worn, not picked: they can't be sent back as a plain colour index.
+pub fn is_collectible(idx: i32) -> bool {
+    idx >= COLLECTIBLE
+}
+
+/// Remembers the tones of a collectible colour.
+pub fn add_collectible(idx: i32, light: Vec<u32>, dark: Vec<u32>) {
+    if let Ok(mut s) = SERVER.write() {
+        s.collectibles.retain(|o| o.0 != idx);
+        if s.collectibles.len() >= COLLECTIBLES_MAX {
+            s.collectibles.remove(0);
+        }
+        s.collectibles.push((idx, light, dark));
+    }
+}
 
 fn rgb(c: u32) -> Color32 {
     Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
@@ -59,7 +88,7 @@ pub fn set_peer_colors(names: Vec<Option3>, profiles: Vec<Option3>) {
 /// The stripe of a name colour: one tone, or two or three for the server's extra colours.
 pub fn peer_stripe(idx: i32) -> Vec<Color32> {
     if !(0..7).contains(&idx)
-        && let Some(t) = SERVER.read().ok().and_then(|s| tones(&s.names, idx))
+        && let Some(t) = SERVER.read().ok().and_then(|s| tones(&s.collectibles, idx).or_else(|| tones(&s.names, idx)))
     {
         return t;
     }
@@ -91,7 +120,7 @@ pub fn profile_color_ids() -> Vec<i32> {
 
 /// The cover of a profile colour: one tone or a top-to-bottom pair.
 pub fn profile_tones(idx: i32) -> Vec<Color32> {
-    SERVER.read().ok().and_then(|s| tones(&s.profiles, idx)).unwrap_or_else(|| vec![rgb(PROFILES[idx.rem_euclid(PROFILES.len() as i32) as usize])])
+    SERVER.read().ok().and_then(|s| tones(&s.collectibles, idx).or_else(|| tones(&s.profiles, idx))).unwrap_or_else(|| vec![rgb(PROFILES[idx.rem_euclid(PROFILES.len() as i32) as usize])])
 }
 
 /// A reply or quote stripe: several tones go in dashes down it, like Telegram's.

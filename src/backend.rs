@@ -149,7 +149,7 @@ mod aicompose;
 pub use aicompose::{AiMode, AiTone, AiToneKey};
 mod factcheck;
 pub use factcheck::{FACT_CHECK_BATCH, FactCheck};
-pub use namecolor::{ColorOption, default_color};
+pub use namecolor::{ColorOption, ProfileCover, StatusLook, default_color};
 mod report;
 pub use report::ReportStep;
 pub use gifts::Gift;
@@ -537,11 +537,13 @@ pub enum Cmd {
     LoadPeerColors,
     /// Our recent and the default emoji statuses, for the picker.
     LoadEmojiStatuses,
+    /// Emoji offered as a background pattern (`account.getDefaultBackgroundEmojis`).
+    LoadBackgroundEmojis,
     /// Our name colour (`profile`: the profile one); `None` goes back to the default. `emoji` is
-    /// the background emoji, kept as it was: we don't pick it yet.
+    /// the background pattern.
     SetNameColor { profile: bool, color: Option<i32>, emoji: Option<i64> },
-    /// Our emoji status; `None` removes it.
-    SetEmojiStatus(Option<i64>),
+    /// Our emoji status; `None` removes it, `until` (unix time) makes it temporary.
+    SetEmojiStatus { id: Option<i64>, until: Option<i32> },
     /// Channels similar to this one, for its profile.
     LoadSimilarChannels(PeerId),
     /// The chat's music files for the player queue (`messages.search` with the music filter).
@@ -803,6 +805,10 @@ pub enum Ev {
     PeerColors { names: Vec<ColorOption>, profiles: Vec<ColorOption> },
     /// Emoji statuses to pick from (document ids), recent first.
     EmojiStatuses(Vec<i64>),
+    /// Emoji to pick a background pattern from.
+    BackgroundEmojis(Vec<i64>),
+    /// Someone's emoji status changed (`updateUserEmojiStatus`).
+    UserEmojiStatus { peer: PeerId, look: StatusLook },
     Folders(Vec<Folder>),
     /// Whether chat rows show folder tags.
     FolderTags(bool),
@@ -1483,7 +1489,7 @@ impl Worker {
             cmd @ Cmd::LoadEmojiKeywords(_) => self.emoji_keywords_cmd(cmd).await,
             cmd @ Cmd::LoadCustomEmoji(_) => self.custom_emoji_cmd(cmd).await,
             Cmd::LoadEffects => self.effects_cmd().await,
-            cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus(_)) => self.namecolor_cmd(cmd).await,
+            cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,
             cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. }) => self.music_cmd(cmd).await,
             cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => self.send_as_cmd(cmd).await,
@@ -1810,6 +1816,7 @@ impl Worker {
                 can_pin: can_pin(peer),
                 restricted: chat_restriction(peer),
                 emoji_status: namecolor::emoji_status(peer).filter(|_| peer_kind(peer) != ChatKind::Saved),
+                emoji_until: namecolor::emoji_until(peer),
                 paid_stars: paid_stars(peer),
             });
             peers.push(peer.clone());

@@ -11,7 +11,7 @@ pub(super) fn today_birthday(year: Option<u16>) -> Birthday {
 /// Demo profile: bio, username and member counts by chat kind.
 pub(super) fn demo_details(peer: PeerId, kind: Option<ChatKind>) -> ChatDetails {
     let id = peer.bare_id_unchecked();
-    let mut d = ChatDetails { can_view_members: true, ..Default::default() };
+    let mut d = ChatDetails { can_view_members: true, cover: namecolor::cover(id), ..Default::default() };
     match kind {
         Some(ChatKind::User) | Some(ChatKind::Bot) => {
             d.about = match id {
@@ -155,6 +155,7 @@ pub(super) fn demo_members() -> Vec<Member> {
                 can_pin: false,
                 restricted: None,
                 emoji_status: None,
+                emoji_until: None,
                 paid_stars: None,
             },
             role,

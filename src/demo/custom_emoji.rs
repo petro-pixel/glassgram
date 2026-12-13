@@ -38,6 +38,10 @@ fn spans_in(text: &str) -> Vec<Span> {
 /// Olena's emoji status: the heart, so it beats after her name.
 pub(super) const STATUS: i64 = 9002;
 
+/// Background patterns: the same shapes in white, as Telegram's one-colour emoji come.
+pub(super) const PATTERNS: [i64; 4] = [9011, 9012, 9013, 9014];
+const PATTERN_SHIFT: i64 = 10;
+
 /// Emoji statuses offered in the demo picker: every demo emoji.
 pub(super) fn statuses() -> Vec<i64> {
     EMOJI.iter().map(|(id, _)| *id).collect()
@@ -67,7 +71,9 @@ pub(super) fn load(app: &mut App, ids: Vec<i64>) {
 
 /// A shape in a [-1, 1] square (y down) with its colour at that point.
 fn picture(id: i64) -> Option<ColorImage> {
-    let shade: fn(f32, f32) -> Option<[f32; 3]> = match id {
+    let white = PATTERNS.contains(&id);
+    let shape = if white { id - PATTERN_SHIFT } else { id };
+    let shade: fn(f32, f32) -> Option<[f32; 3]> = match shape {
         // A cut gem: a flat top and a point below, facets in two tones.
         9001 => |x, y| {
             let inside = if y < -0.25 { y > -0.75 && x.abs() < 0.55 + (y + 0.75) * 0.7 } else { x.abs() / 0.9 + (y + 0.25) / 1.15 < 1.0 };
@@ -105,6 +111,7 @@ fn picture(id: i64) -> Option<ColorImage> {
                     let x = ((px * 3 + sx) as f32 + 0.5) / (side * 3) as f32 * 2.0 - 1.0;
                     let y = ((py * 3 + sy) as f32 + 0.5) / (side * 3) as f32 * 2.0 - 1.0;
                     if let Some(c) = shade(x, y) {
+                        let c = if white { [1.0; 3] } else { c };
                         hits += 1;
                         (0..3).for_each(|k| rgb[k] += c[k]);
                     }

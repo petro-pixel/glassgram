@@ -263,6 +263,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         out: m.outgoing(),
         sender: m.sender().map(peer_title).unwrap_or_default(),
         sender_color: m.sender().map(namecolor::name_color),
+        sender_pattern: m.sender().and_then(namecolor::name_pattern),
         text,
         time: clock(m.date()),
         ts: m.date().as_second(),
@@ -419,6 +420,7 @@ pub(super) fn found_chat(peer: &Peer, last_text: String) -> ChatInfo {
         can_pin: can_pin(peer),
         restricted: chat_restriction(peer),
         emoji_status: namecolor::emoji_status(peer).filter(|_| peer_kind(peer) != ChatKind::Saved),
+        emoji_until: namecolor::emoji_until(peer),
         paid_stars: paid_stars(peer),
     }
 }

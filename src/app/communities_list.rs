@@ -247,6 +247,7 @@ mod tests {
             can_pin: false,
             restricted: None,
             emoji_status: None,
+            emoji_until: None,
             paid_stars: None,
         }
     }

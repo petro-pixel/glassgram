@@ -25,6 +25,10 @@ pub struct Profile {
     pub profile_color: (Option<i32>, Option<i64>),
     /// Custom emoji after the name.
     pub emoji_status: Option<i64>,
+    /// When that status runs out.
+    pub emoji_until: Option<i32>,
+    /// It's a collectible: only the server's own id can set it again, so its term stays.
+    pub status_gift: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,6 +240,9 @@ pub struct ChatInfo {
     /// Custom emoji after the name (document id).
     #[serde(default)]
     pub emoji_status: Option<i64>,
+    /// When that status runs out (unix time).
+    #[serde(default)]
+    pub emoji_until: Option<i32>,
     /// Each message here costs this many Stars (`send_paid_messages_stars`).
     #[serde(default)]
     pub paid_stars: Option<i64>,
@@ -659,6 +666,9 @@ pub struct Msg {
     /// The sender's name colour index (`None`: unknown, e.g. cached before it was kept).
     #[serde(default)]
     pub sender_color: Option<i32>,
+    /// The emoji repeated in quotes of this sender.
+    #[serde(default)]
+    pub sender_pattern: Option<i64>,
     pub text: String,
     pub time: String,
     pub ts: i64,
@@ -770,6 +780,7 @@ impl Msg {
             out: false,
             sender: String::new(),
             sender_color: None,
+            sender_pattern: None,
             text: String::new(),
             time: String::new(),
             ts: 0,

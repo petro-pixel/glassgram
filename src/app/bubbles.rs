@@ -585,7 +585,7 @@ pub(super) fn bubble(
     ui: &mut Ui,
     m: &Msg,
     look: Look,
-    reply: Option<(String, String, Option<i32>)>,
+    reply: Option<(String, String, Option<i32>, Option<i64>)>,
     photo: Option<&TextureHandle>,
     sticker: Option<&TextureHandle>,
 ) -> Option<Action> {
@@ -644,12 +644,12 @@ pub(super) fn bubble(
         .then(|| elided(ui, &m.sender, 13.0, name_color, text_w - rank_w));
     let (quote_accent, quote_text) = if m.out { (ink(), rgba(ink(), 200)) } else { (ACCENT, ink_dim()) };
     // In incoming bubbles the quote takes the replied author's colour, as in Telegram.
-    let reply = reply.map(|(who, what, color)| {
+    let reply = reply.map(|(who, what, color, pattern)| {
         let tones = match color.filter(|_| !m.out) {
             Some(c) => glass::peer_stripe(c),
             None => vec![quote_accent],
         };
-        (elided(ui, &who, 12.5, tones[0], text_w - 12.0), elided(ui, &what, 13.0, quote_text, text_w - 12.0), tones)
+        (elided(ui, &who, 12.5, tones[0], text_w - 12.0), elided(ui, &what, 13.0, quote_text, text_w - 12.0), tones, pattern)
     });
     let fwd = m.forwarded.as_ref().map(|from| elided(ui, &lf!("Переслано від {from}", "Forwarded from {from}"), 12.5, quote_accent, text_w));
 
@@ -663,7 +663,7 @@ pub(super) fn bubble(
         block.x = block.x.max(s.size().x + rank_w);
         block.y += s.size().y + 2.0;
     }
-    if let Some((a, b, _)) = &reply {
+    if let Some((a, b, ..)) = &reply {
         block.x = block.x.max(a.size().x.max(b.size().x) + 12.0).max(140.0);
         block.y += REPLY_H + 4.0;
     }
@@ -795,9 +795,10 @@ pub(super) fn bubble(
         }
         cursor.y += h + 2.0;
     }
-    if let Some((a, b, tones)) = reply {
+    if let Some((a, b, tones, pattern)) = reply {
         let r = Rect::from_min_size(cursor, vec2(block.x, REPLY_H));
         p.rect_filled(r, 8.0, if m.out { glass::veil(16) } else { glass::rgba(tones[0], 26) });
+        namecolor::quote_pattern(&p, r, pattern, tones[0]);
         glass::stripe(&p, Rect::from_min_size(r.min, vec2(3.0, REPLY_H)), &tones);
         p.galley(r.min + vec2(10.0, 4.0), a, tones[0]);
         p.galley(r.min + vec2(10.0, 21.0), b, quote_text);

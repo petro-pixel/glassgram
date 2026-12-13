@@ -57,9 +57,9 @@ impl Worker {
             loader.avatar(&Peer::User(me.clone()));
         }
         let premium = matches!(&me.raw, tl::enums::User::User(u) if u.premium);
-        let (color, profile_color, emoji_status) = match &me.raw {
-            tl::enums::User::User(u) => (super::namecolor::color_parts(u.color.as_ref()), super::namecolor::color_parts(u.profile_color.as_ref()), u.emoji_status.as_ref().and_then(super::namecolor::status_doc)),
-            _ => ((None, None), (None, None), None),
+        let (color, profile_color, status) = match &me.raw {
+            tl::enums::User::User(u) => (super::namecolor::color_parts(u.color.as_ref()), super::namecolor::color_parts(u.profile_color.as_ref()), u.emoji_status.as_ref().map(super::namecolor::status_look).unwrap_or_default()),
+            _ => ((None, None), (None, None), Default::default()),
         };
         let profile = Profile {
             id: Some(me.id()),
@@ -78,7 +78,9 @@ impl Worker {
             ads_off: premium && !ads,
             color,
             profile_color,
-            emoji_status,
+            emoji_status: status.id,
+            emoji_until: status.until,
+            status_gift: status.cover.is_some(),
         };
         self.out.send(Ev::Profile(profile));
     }

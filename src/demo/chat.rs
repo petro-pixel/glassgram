@@ -149,6 +149,7 @@ fn around(app: &mut App, cmd: Cmd) {
             let mut details = demo_details(peer, kind);
             details.counts = SharedKind::ALL.into_iter().map(|k| (k, demo_shared(app, peer, k).len() as i32)).collect();
             app.push_event(Ev::ChatDetails { peer, details });
+            namecolor::live_status(app, peer);
             // Olena's profile photo is a video.
             if peer == PeerId::user_unchecked(1)
                 && let Some(path) = clip(87)

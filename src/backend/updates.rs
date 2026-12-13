@@ -87,6 +87,7 @@ pub(super) fn raw_event(u: &tl::enums::Update, names: &Names, notifs: &notify::N
         }
         U::ChatUserTyping(t) => typing(PeerId::chat(t.chat_id)?, PeerId::from(&t.from_id), &t.action),
         U::ChannelUserTyping(t) => typing(PeerId::channel(t.channel_id)?, PeerId::from(&t.from_id), &t.action),
+        U::UserEmojiStatus(s) => Ev::UserEmojiStatus { peer: PeerId::user(s.user_id)?, look: namecolor::status_look(&s.emoji_status) },
         U::UserStatus(s) => Ev::Presence { peer: PeerId::user(s.user_id)?, presence: Presence::from_status(&s.status) },
         U::ReadHistoryInbox(r) => Ev::ReadInbox { peer: PeerId::from(&r.peer), unread: r.still_unread_count },
         U::ReadChannelInbox(r) => Ev::ReadInbox { peer: PeerId::channel(r.channel_id)?, unread: r.still_unread_count },

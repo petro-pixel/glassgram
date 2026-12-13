@@ -261,11 +261,16 @@ pub(super) fn preview(p: &Painter, at: egui::Pos2, text: &str, spans: &[Span], s
 
 /// Draws one custom emoji in a square (emoji statuses); a missing picture is asked for.
 pub(super) fn paint_id(p: &Painter, id: i64, rect: Rect) {
+    paint_tinted(p, id, rect, Color32::WHITE);
+}
+
+/// The same in a tint: background patterns are one-colour emoji drawn faintly.
+pub(super) fn paint_tinted(p: &Painter, id: i64, rect: Rect, tint: Color32) {
     let Some(shelf) = CustomEmoji::of(p.ctx()) else { return };
     let Some(tex) = shelf.texture(id) else { return };
     if p.clip_rect().intersects(rect) {
         shelf.seen(id);
-        p.image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        p.image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
     }
 }
 

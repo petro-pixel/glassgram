@@ -51,8 +51,8 @@ struct SharedList {
 const AVATAR_R: f32 = 42.0;
 
 pub(super) struct InfoPanel {
-    peer: PeerId,
-    details: Option<ChatDetails>,
+    pub(super) peer: PeerId,
+    pub(super) details: Option<ChatDetails>,
     tab: Tab,
     members: Vec<Member>,
     members_loaded: bool,
@@ -477,16 +477,23 @@ impl App {
         let w = ui.available_width();
         let (r, _) = ui.allocate_exact_size(vec2(w, 150.0), Sense::hover());
         let p = ui.painter();
+        let emoji_status = namecolor::live_status(ui.ctx(), chat);
+        let cover = info.details.as_ref().and_then(|d| namecolor::shown_cover(d, emoji_status));
+        let on_cover = cover.is_some_and(|c| c.color.is_some());
+        if let Some(c) = cover {
+            namecolor::paint_cover(ui, r, c, pos2(r.center().x, r.top() + 46.0));
+        }
         let video = info.avatar_video.as_ref().and_then(|c| c.tex.as_ref());
         let tex = video.or(self.textures.get(&ImgKey::Avatar(chat.id)));
         glass::avatar(p, pos2(r.center().x, r.top() + 46.0), AVATAR_R, &chat.title, chat.id.bot_api_dialog_id_unchecked(), kind_icon(chat.kind), tex);
         // The emoji status follows the name; the pair stays centred.
-        let status_w = if chat.emoji_status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
-        let name = elided(ui, &chat.title, 17.0, ink(), w - 24.0 - status_w);
+        let status_w = if emoji_status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
+        let name_ink = if on_cover { glass::ON_DARK } else { ink() };
+        let name = elided(ui, &chat.title, 17.0, name_ink, w - 24.0 - status_w);
         let at = pos2(r.center().x - (name.size().x + status_w) / 2.0, r.top() + 98.0);
         let end = at + vec2(name.size().x, name.size().y / 2.0);
-        p.galley(at, name, ink());
-        namecolor::status_after(p, end, chat.emoji_status, namecolor::STATUS_PT);
+        p.galley(at, name, name_ink);
+        namecolor::status_after(p, end, emoji_status, namecolor::STATUS_PT);
         let d = info.details.as_ref();
         let (sub, color) = match chat.kind {
             ChatKind::User => match chat.presence.text() {
@@ -505,6 +512,7 @@ impl App {
                 None => (l!("канал", "channel").to_owned(), ink_dim()),
             },
         };
+        let color = if on_cover { glass::rgba(glass::ON_DARK, 210) } else { color };
         p.text(pos2(r.center().x, r.top() + 132.0), Align2::CENTER_CENTER, sub, FontId::proportional(12.5), color);
     }
 

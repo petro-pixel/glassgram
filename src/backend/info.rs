@@ -167,6 +167,10 @@ pub struct ChatDetails {
     pub basic_group: bool,
     /// Join requests waiting for approval (admins who may invite).
     pub requests: i32,
+    /// The cover from the profile colour.
+    pub cover: super::ProfileCover,
+    /// The cover of a collectible status, which goes over that one while it's worn.
+    pub status_cover: Option<super::ProfileCover>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -494,6 +498,8 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 channel = f.chats.iter().find(|c| c.id() == id).cloned().map(|c| Peer::from_raw(client, c));
             }
             if let Some(tl::enums::User::User(x)) = f.users.into_iter().find(|x| x.id() == u.id) {
+                d.cover = super::namecolor::cover_of(x.profile_color.as_ref());
+                d.status_cover = x.emoji_status.as_ref().and_then(|s| super::namecolor::status_look(s).cover);
                 d.usernames = other_usernames(x.username.as_deref(), x.usernames.as_deref());
                 d.username = first_username(x.username, x.usernames);
                 d.phone = x.phone.map(|p| format!("+{p}")).unwrap_or_default();
@@ -556,6 +562,8 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 });
             }
             if let Some(tl::enums::Chat::Channel(c)) = f.chats.into_iter().find(|c| c.id() == r.id.bare_id_unchecked()) {
+                d.cover = super::namecolor::cover_of(c.profile_color.as_ref());
+                d.status_cover = c.emoji_status.as_ref().and_then(|s| super::namecolor::status_look(s).cover);
                 d.creator = c.creator;
                 d.admin = c.creator || matches!(&c.admin_rights, Some(tl::enums::ChatAdminRights::Rights(a)) if a.invite_users);
                 d.username = first_username(c.username, c.usernames);
