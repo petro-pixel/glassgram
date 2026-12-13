@@ -134,7 +134,7 @@ pub(super) fn preview_text(m: &Message) -> String {
     match (label, text.is_empty()) {
         (Some(label), true) => label.to_owned(),
         (Some(label), false) => format!("{label} · {text}"),
-        (None, true) if m.action().is_some() => l!("Сервісне повідомлення", "Service message").to_owned(),
+        (None, true) if m.action().is_some() => paid::action_text(m).unwrap_or_else(|| l!("Сервісне повідомлення", "Service message").to_owned()),
         _ => text,
     }
 }
@@ -233,7 +233,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         _ if photo || card || call.is_some() => m.text().to_owned(),
         (Some(label), true) => label.to_owned(),
         (Some(label), false) => format!("{label}\n{}", m.text()),
-        (None, true) if m.action().is_some() => l!("Сервісне повідомлення", "Service message").to_owned(),
+        (None, true) if m.action().is_some() => paid::action_text(m).unwrap_or_else(|| l!("Сервісне повідомлення", "Service message").to_owned()),
         _ => m.text().to_owned(),
     };
     let sticker = match m.media() {

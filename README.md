@@ -202,6 +202,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/suggest.rs`, `src/backend/suggest.rs` | Link previews (in bubbles and above the composer), @mention and bot command suggestions, "Start" for bots |
 | `src/backend/invoices.rs` | Bot invoices as cards (no paying) |
 | `src/app/share.rs`, `src/backend/share.rs` | "Location" and "Contact" in the 📎 menu |
+| `src/app/paid.rs`, `src/backend/paid.rs` | Paid messages beyond the own price: the bar and "Remove fee" (with a refund) for someone who pays us, people exempt from the fee and the link for free messages in Privacy → Messages, opening such links, a group's price or a channel's direct messages in its Edit box, the service messages about them (no paying) |
 | `src/app/instant_view.rs`, `src/backend/instant_view.rs` | Instant View: the "Instant View" button on link previews and the article reader (`messages.getWebPage`, `Page` blocks) |
 | `src/app/info.rs`, `src/backend/info.rs` | Chat info column: profile, members, shared media, per-chat notifications, leave / clear / delete |
 | `src/app/settings_pages.rs` | Settings pages (Telegram Desktop layout), My Account editor |

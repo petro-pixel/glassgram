@@ -71,9 +71,10 @@ impl App {
                 p.paid_stars = Some(price);
             }
             note(ui, l!(
-                "Користувачі, яких немає у ваших контактах, платитимуть зірками за кожне повідомлення вам. Зняти плату для окремих людей можна в їхньому профілі в застосунку Telegram.",
-                "People who aren't in your contacts will pay Stars for each message they send you. You can waive the fee for some people from their profile in the Telegram app."
+                "Користувачі, яких немає у ваших контактах, платитимуть зірками за кожне повідомлення вам. Зняти плату для окремих людей можна нижче або з панелі в їхньому чаті.",
+                "People who aren't in your contacts will pay Stars for each message they send you. You can waive the fee for some people below or from the bar in their chat."
             ));
+            self.paid_privacy_extras(ui);
         } else {
             note(ui, l!("Обмежити нові чати контактами й користувачами Premium може лише Telegram Premium.", "Limiting new chats to contacts and Premium users needs Telegram Premium."));
         }

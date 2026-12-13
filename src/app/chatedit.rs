@@ -58,6 +58,7 @@ impl App {
         let more = More { reactions: d.reactions, members_hidden: d.members_hidden, antispam: d.antispam, signatures: d.signatures };
         let was = (title.clone(), about.clone(), rights, slowmode);
         let (linked, can_link, admin_log) = (d.linked, d.can_link, d.admin_log);
+        self.paid_price_open(peer, d.paid_price);
         self.chat_edit = Some(ChatEdit { peer, title, about, rights, slowmode, was_more: more.clone(), more, was, linked, can_link, admin_log, groups: None, manage });
     }
 
@@ -173,6 +174,7 @@ impl App {
                 ui.checkbox(on, l!("Підписувати повідомлення", "Sign messages"));
                 ui.label(egui::RichText::new(l!("Під дописами адміністраторів буде їхнє ім'я.", "Admins' names will be shown under their posts.")).color(ink_dim()).size(12.5));
             }
+            super::paid::price_section(ui, &mut self.paid.price, peer);
             if e.can_link || e.linked.is_some() {
                 link_cmd = discussion_section(ui, e, channel);
             }
@@ -241,6 +243,9 @@ impl App {
             }
             if let Some(on) = now.signatures.filter(|s| Some(*s) != was.signatures) {
                 self.send(Cmd::SetSignatures { peer, on });
+            }
+            if let Some(cmd) = self.paid_price_save(peer) {
+                self.send(cmd);
             }
         }
     }

@@ -405,6 +405,12 @@ impl App {
         if tr_h > 0.0 {
             self.translate_bar(ui, peer, Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), tr_h - 8.0)));
         }
+        // The fee bar of a person who pays us goes under it; the bars below move down by its height.
+        let paid_h = self.paid_bar_h(peer);
+        if paid_h > 0.0 {
+            self.paid_bar(ui, peer, Rect::from_min_size(pos2(rect.left(), top + tr_h), vec2(rect.width(), paid_h - 8.0)));
+        }
+        let tr_h = tr_h + paid_h;
         if self.pin_bar_h(peer) > 0.0 && !in_topic {
             let bar = Rect::from_min_size(pos2(rect.left(), top + tr_h), vec2(rect.width(), PIN_BAR_H));
             self.pinned_bar(ui, peer, &chat, bar);
@@ -430,6 +436,7 @@ impl App {
             self.read_by_view(ui, panel);
         }
         self.sponsored_overlay(ui, peer, rect);
+        self.remove_fee_view(ui);
         self.calendar_view(ui, peer, rect);
         self.translate_view(ui, peer, rect);
         self.report_view(ui, peer, rect);
