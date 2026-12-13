@@ -219,6 +219,7 @@ pub(super) fn profile_hours(ui: &mut Ui, h: &WorkHours, offset: Option<i32>) {
     let caption = lf!("Години роботи · сьогодні {}", "Business hours · today {}", lines_text(&lines[today]));
     let w = ui.available_width();
     let (r, resp) = ui.allocate_exact_size(vec2(w, 52.0), Sense::click());
+    a11y::expander(&resp, unfolded, &format!("{status}. {caption}"));
     let p = ui.painter();
     if resp.hovered() {
         p.rect_filled(r, 16.0, glass::veil(14));

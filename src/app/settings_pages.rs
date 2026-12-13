@@ -55,7 +55,8 @@ fn usernames_section(ui: &mut Ui, list: &[(String, bool)]) -> Option<Cmd> {
         let shown = Rect::from_min_max(pos2(up.left() - 120.0, up.top()), pos2(up.left() - 6.0, up.bottom()));
         let label = if *active { l!("У профілі", "In profile") } else { l!("Приховане", "Hidden") };
         let tip = if *active { l!("Натисніть, щоб приховати", "Click to hide") } else { l!("Натисніть, щоб показати в профілі", "Click to show in your profile") };
-        if glass::button(ui, shown, ("username-active", name), label, *active, true).on_hover_text(tip).clicked() {
+        let resp = glass::button(ui, shown, ("username-active", name), label, *active, true);
+        if a11y::toggled(resp, *active, &lf!("@{name} у профілі", "@{name} in profile")).on_hover_text(tip).clicked() {
             cmd = Some(Cmd::ToggleUsername { name: name.clone(), active: !*active });
         }
         let moved = |to: usize| {
@@ -63,10 +64,10 @@ fn usernames_section(ui: &mut Ui, list: &[(String, bool)]) -> Option<Cmd> {
             order.swap(k, to);
             Some(Cmd::ReorderUsernames(order))
         };
-        if k > 0 && glass::icon_button(ui, up, ("username-up", name), Icon::ChevronUp, false, true).on_hover_text(l!("Вище", "Move up")).clicked() {
+        if k > 0 && a11y::named(glass::icon_button(ui, up, ("username-up", name), Icon::ChevronUp, false, true), &lf!("Вище: @{name}", "Move up: @{name}")).on_hover_text(l!("Вище", "Move up")).clicked() {
             cmd = moved(k - 1);
         }
-        if k + 1 < list.len() && glass::icon_button(ui, down, ("username-down", name), Icon::ChevronDown, false, true).on_hover_text(l!("Нижче", "Move down")).clicked() {
+        if k + 1 < list.len() && a11y::named(glass::icon_button(ui, down, ("username-down", name), Icon::ChevronDown, false, true), &lf!("Нижче: @{name}", "Move down: @{name}")).on_hover_text(l!("Нижче", "Move down")).clicked() {
             cmd = moved(k + 1);
         }
     }
@@ -598,7 +599,9 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for (side, label) in [(false, l!("Вкладки зверху", "Tabs on top")), (true, l!("Колонка зліва", "Column on the left"))] {
                     let (r, _) = ui.allocate_exact_size(vec2(160.0, 32.0), Sense::hover());
-                    if glass::button(ui, r, ("folders-side", side), label, self.settings.folders_side == side, true).clicked() {
+                    let resp = glass::button(ui, r, ("folders-side", side), label, self.settings.folders_side == side, true);
+                    a11y::radio(&resp, self.settings.folders_side == side, label);
+                    if resp.clicked() {
                         self.settings.folders_side = side;
                     }
                 }
@@ -619,10 +622,15 @@ impl App {
                     super::folders::draw_tags(ui, &[(f.title.clone(), c)], row.right() - 104.0, row.center().y, 100.0);
                 }
                 let b = |k: f32| Rect::from_center_size(pos2(row.right() - 22.0 - k * 40.0, row.center().y), vec2(36.0, 36.0));
-                if glass::icon_button(ui, b(1.0), ("folder-edit", f.id), Icon::Pencil, false, true).on_hover_text(l!("Редагувати", "Edit")).clicked() {
+                // Each row's buttons say which folder they act on.
+                let resp = glass::icon_button(ui, b(1.0), ("folder-edit", f.id), Icon::Pencil, false, true);
+                a11y::button(&resp, &lf!("Редагувати: {title}", "Edit: {title}"));
+                if resp.on_hover_text(l!("Редагувати", "Edit")).clicked() {
                     edit = Some(f.id);
                 }
-                if glass::icon_button(ui, b(0.0), ("folder-del", f.id), Icon::Trash, false, true).on_hover_text(l!("Видалити", "Delete")).clicked() {
+                let resp = glass::icon_button(ui, b(0.0), ("folder-del", f.id), Icon::Trash, false, true);
+                a11y::button(&resp, &lf!("Видалити: {title}", "Delete: {title}"));
+                if resp.on_hover_text(l!("Видалити", "Delete")).clicked() {
                     delete = Some(f.id);
                 }
                 ui.add_space(4.0);
@@ -659,7 +667,9 @@ impl App {
                 let on = self.settings.camera == c.id || (self.settings.camera.is_empty() && k == 0);
                 let label = if c.name.is_empty() { c.id.clone() } else { c.name.clone() };
                 let r = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover()).0;
-                if glass::button(ui, r, ("camera", k), &label, on, true).clicked() {
+                let resp = glass::button(ui, r, ("camera", k), &label, on, true);
+                a11y::radio(&resp, on, &label);
+                if resp.clicked() {
                     self.settings.camera = c.id.clone();
                 }
             }
@@ -765,7 +775,9 @@ impl App {
                     for (a, label) in opts {
                         let (r, _) = ui.allocate_exact_size(vec2(122.0, 30.0), Sense::hover());
                         let on = state.is_some_and(|s| s.audience == a);
-                        if glass::button(ui, r, ("privacy", key.title(), label), label, on, state.is_some()).clicked() && !on {
+                        let resp = glass::button(ui, r, ("privacy", key.title(), label), label, on, state.is_some());
+                        // The group's title too: Tab walks every rule's choices in a row.
+                        if a11y::picked(resp, on, &format!("{}: {label}", key.title())).clicked() && !on {
                             set = Some((key, a));
                         }
                     }
@@ -818,7 +830,8 @@ impl App {
                     for (min, label) in lock_choices() {
                         let w = elided(ui, label, 14.0, ink(), 300.0).size().x + 26.0;
                         let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-                        if glass::button(ui, r, ("lock-min", min), label, s.lock_minutes == min, true).clicked() {
+                        let resp = glass::button(ui, r, ("lock-min", min), label, s.lock_minutes == min, true);
+                        if a11y::picked(resp, s.lock_minutes == min, &lf!("Автоблокування: {label}", "Auto-lock: {label}")).clicked() {
                             s.lock_minutes = min;
                         }
                     }

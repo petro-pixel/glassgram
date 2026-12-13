@@ -83,6 +83,7 @@ impl App {
         egui::ScrollArea::vertical().id_salt("chatlist").auto_shrink(false).show(&mut child, |ui| {
             for (k, (id, name)) in b.list.chats.iter().enumerate() {
                 let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 46.0), Sense::click());
+                a11y::check(&resp, b.ticked[k], name);
                 if resp.clicked() {
                     b.ticked[k] = !b.ticked[k];
                 }

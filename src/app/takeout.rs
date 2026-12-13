@@ -79,7 +79,7 @@ impl App {
         }
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
-        ui.interact(screen, ui.scope_id().with("takeout-bg"), Sense::click());
+        ui.interact(screen, ui.scope_id().with("takeout-bg"), Sense::CLICK);
         let setup = matches!(self.takeout.stage, Some(Stage::Setup) | None);
         let h = if setup { (screen.height() - 60.0).min(640.0) } else { 300.0 };
         let rect = Rect::from_center_size(screen.center(), vec2(screen.width().min(440.0) - 20.0, h));
@@ -221,7 +221,9 @@ fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for mb in SIZE_LIMITS {
                 let (r, _) = ui.allocate_exact_size(vec2(72.0, 30.0), Sense::hover());
-                if glass::button(ui, r, ("takeout-mb", mb), &format!("{mb} MB"), o.max_mb == mb, true).clicked() {
+                let label = format!("{mb} MB");
+                let resp = glass::button(ui, r, ("takeout-mb", mb), &label, o.max_mb == mb, true);
+                if a11y::picked(resp, o.max_mb == mb, &label).clicked() {
                     o.max_mb = mb;
                 }
             }
@@ -241,7 +243,8 @@ fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for (f, label) in [(Format::Html, "HTML"), (Format::Json, "JSON"), (Format::Both, l!("Обидва", "Both"))] {
             let (r, _) = ui.allocate_exact_size(vec2(90.0, 30.0), Sense::hover());
-            if glass::button(ui, r, ("takeout-format", label), label, o.format == f, true).clicked() {
+            let resp = glass::button(ui, r, ("takeout-format", label), label, o.format == f, true);
+            if a11y::picked(resp, o.format == f, label).clicked() {
                 o.format = f;
             }
         }

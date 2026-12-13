@@ -103,7 +103,9 @@ impl App {
         p.galley(pos2(row.left() + 52.0, row.top() + 28.0), elided(ui, sub, 12.5, ink_dim(), row.width() - 180.0), ink_dim());
         let b = Rect::from_min_size(pos2(row.right() - 124.0, row.top() + 10.0), vec2(116.0, 32.0));
         let label = if email.is_some() { l!("Змінити", "Change") } else { l!("Додати", "Add") };
-        if glass::button(ui, b, "login-email-change", label, s.changing, true).clicked() {
+        let resp = glass::button(ui, b, "login-email-change", label, s.changing, true);
+        a11y::expander(&resp, s.changing, &lf!("{label}: пошта для входу", "{label}: login email"));
+        if resp.clicked() {
             s.changing = !s.changing;
             s.code_sent = None;
             s.error = None;

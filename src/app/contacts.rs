@@ -157,7 +157,8 @@ impl App {
             glass::avatar(p, pos2(r.left() + 26.0, r.center().y), 18.0, &c.title, c.id.bot_api_dialog_id_unchecked(), None, self.textures.get(&ImgKey::Avatar(c.id)));
             p.galley(pos2(r.left() + 54.0, r.center().y - 9.0), elided(ui, &c.title, 14.5, ink(), w - 200.0), ink());
             let b = Rect::from_min_size(pos2(r.right() - 132.0, r.center().y - 16.0), vec2(128.0, 32.0));
-            if glass::button(ui, b, ("unblock", c.id), l!("Розблокувати", "Unblock"), false, true).clicked() {
+            let resp = glass::button(ui, b, ("unblock", c.id), l!("Розблокувати", "Unblock"), false, true);
+            if a11y::named(resp, &lf!("Розблокувати: {}", "Unblock: {}", c.title)).clicked() {
                 unblock = Some(c.id);
             }
         }

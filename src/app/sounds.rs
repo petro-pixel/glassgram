@@ -244,7 +244,8 @@ impl App {
         icons::draw(&p, Rect::from_center_size(pos2(r.left() + 22.0, r.center().y), vec2(20.0, 20.0)), Icon::Bell, ink_dim());
         p.text(pos2(r.left() + 46.0, r.center().y), Align2::LEFT_CENTER, l!("За замовчуванням", "Default"), FontId::proportional(14.0), ink());
         let b = Rect::from_center_size(pos2(r.right() - 26.0, r.center().y), vec2(36.0, 36.0));
-        if glass::icon_button(ui, b, "sound-default", Icon::Volume, false, true).on_hover_text(l!("Прослухати", "Listen")).clicked() {
+        let resp = glass::icon_button(ui, b, "sound-default", Icon::Volume, false, true);
+        if a11y::named(resp, &lf!("Прослухати: {}", "Listen: {}", l!("За замовчуванням", "Default"))).on_hover_text(l!("Прослухати", "Listen")).clicked() {
             play = Some(Sound::Default);
         }
         ui.add_space(4.0);
@@ -260,11 +261,13 @@ impl App {
                     p.galley(pos2(r.left() + 46.0, r.top() + 6.0), elided(ui, &t.title, 14.0, ink(), w - 150.0), ink());
                     p.text(pos2(r.left() + 46.0, r.top() + 34.0), Align2::LEFT_CENTER, crate::player::clock(t.duration), FontId::proportional(12.5), ink_dim());
                     let b = Rect::from_center_size(pos2(r.right() - 66.0, r.center().y), vec2(36.0, 36.0));
-                    if glass::icon_button(ui, b, ("sound-play", t.id), Icon::Volume, false, true).on_hover_text(l!("Прослухати", "Listen")).clicked() {
+                    let resp = glass::icon_button(ui, b, ("sound-play", t.id), Icon::Volume, false, true);
+                    if a11y::named(resp, &lf!("Прослухати: {}", "Listen: {}", t.title)).on_hover_text(l!("Прослухати", "Listen")).clicked() {
                         play = Some(Sound::Ringtone(t.id));
                     }
                     let b = Rect::from_center_size(pos2(r.right() - 26.0, r.center().y), vec2(36.0, 36.0));
-                    if glass::icon_button(ui, b, ("sound-del", t.id), Icon::Trash, false, true).on_hover_text(l!("Видалити", "Delete")).clicked() {
+                    let resp = glass::icon_button(ui, b, ("sound-del", t.id), Icon::Trash, false, true);
+                    if a11y::named(resp, &lf!("Видалити: {}", "Delete: {}", t.title)).on_hover_text(l!("Видалити", "Delete")).clicked() {
                         delete = Some(t.id);
                     }
                     ui.add_space(4.0);

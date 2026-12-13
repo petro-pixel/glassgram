@@ -58,6 +58,7 @@ impl App {
         let text = lf!("Сьогодні день народження: {}", "Birthday today: {}", names.join(", "));
         let w = ui.available_width();
         let (row, resp) = ui.allocate_exact_size(vec2(w, 52.0), Sense::click());
+        a11y::button(&resp, &text);
         let card = row.shrink2(vec2(4.0, 2.0));
         let p = ui.painter();
         glass::glass(p, card, Glass::tinted(16.0, ACCENT, if resp.hovered() { 70 } else { 45 }));
@@ -103,24 +104,27 @@ pub(super) fn birthday_section(ui: &mut Ui, edit: &mut Option<Birthday>, saved: 
     let mut cmd = None;
     let edit = edit.get_or_insert(shown(saved));
     ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("bday-day").width(56.0).selected_text(edit.day.to_string()).show_ui(ui, |ui| {
+        let day = egui::ComboBox::from_id_salt("bday-day").width(56.0).selected_text(edit.day.to_string()).show_ui(ui, |ui| {
             for d in 1..=31u8 {
                 ui.selectable_value(&mut edit.day, d, d.to_string());
             }
         });
-        egui::ComboBox::from_id_salt("bday-month").width(110.0).selected_text(month(edit.month)).show_ui(ui, |ui| {
+        a11y::name(&day.response, l!("День народження: день", "Birthday: day"));
+        let month_box = egui::ComboBox::from_id_salt("bday-month").width(110.0).selected_text(month(edit.month)).show_ui(ui, |ui| {
             for m in 1..=12u8 {
                 ui.selectable_value(&mut edit.month, m, month(m));
             }
         });
+        a11y::name(&month_box.response, l!("День народження: місяць", "Birthday: month"));
         let this_year = jiff::Zoned::now().year() as u16;
         let year_text = edit.year.map_or_else(|| l!("рік не вказано", "no year").to_owned(), |y| y.to_string());
-        egui::ComboBox::from_id_salt("bday-year").width(110.0).selected_text(year_text).show_ui(ui, |ui| {
+        let year = egui::ComboBox::from_id_salt("bday-year").width(110.0).selected_text(year_text).show_ui(ui, |ui| {
             ui.selectable_value(&mut edit.year, None, l!("рік не вказано", "no year"));
             for y in (this_year - 100..=this_year).rev() {
                 ui.selectable_value(&mut edit.year, Some(y), y.to_string());
             }
         });
+        a11y::name(&year.response, l!("День народження: рік", "Birthday: year"));
     });
     let current = *edit;
     let hint = match saved {

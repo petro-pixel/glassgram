@@ -337,6 +337,7 @@ fn away_edit(saved: Option<&Away>) -> AwayEdit {
 /// "/name" in bold over a line about it.
 fn shortcut_row(ui: &mut Ui, name: &str, about: &str) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+    a11y::button(&resp, &format!("/{name}, {about}"));
     let p = ui.painter();
     p.rect_filled(r, 14.0, glass::veil(if resp.hovered() { 18 } else { 8 }));
     if resp.hovered() {

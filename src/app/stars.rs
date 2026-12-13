@@ -279,6 +279,7 @@ fn stars_row(ui: &mut Ui, t: &StarsTx, open: bool) -> egui::Response {
     };
     p.galley(pos2(x, row.top() + 9.0), elided(ui, &top, 14.5, ink(), w), ink());
     p.galley(pos2(x, row.top() + 32.0), elided(ui, &sub, 12.5, ink_dim(), w), ink());
+    a11y::expander(&resp, open, format!("{top}, {sub}, {} ⭐ {st}", t.amount()).trim_end());
     resp
 }
 

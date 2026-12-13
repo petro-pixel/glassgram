@@ -298,7 +298,7 @@ impl App {
     }
 
     /// A gallery tile of a server wallpaper: its fill and thumbnail.
-    fn wall_tile(&mut self, ui: &mut Ui, w: &WallPaper, selected: bool, id: impl std::hash::Hash) -> bool {
+    fn wall_tile(&mut self, ui: &mut Ui, w: &WallPaper, selected: bool, label: &str) -> bool {
         let (rect, resp) = ui.allocate_exact_size(TILE, Sense::click());
         let p = ui.painter().clone();
         let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -322,12 +322,13 @@ impl App {
         } else {
             p.rect_filled(rect, 12.0, glass::veil(20));
         }
-        self.tile_frame(ui, rect, &resp, selected, id);
+        self.tile_frame(ui, rect, &resp, selected, label);
         resp.clicked()
     }
 
-    /// Hover and the selection ring around a tile.
-    fn tile_frame(&self, ui: &Ui, rect: Rect, resp: &egui::Response, selected: bool, _id: impl std::hash::Hash) {
+    /// Hover and the selection ring around a tile; read out as one of a pick-one group.
+    fn tile_frame(&self, ui: &Ui, rect: Rect, resp: &egui::Response, selected: bool, label: &str) {
+        a11y::radio(resp, selected, label);
         let p = ui.painter();
         if selected {
             p.rect_stroke(rect.expand(2.0), 14.0, egui::Stroke::new(2.5, ACCENT), egui::StrokeKind::Outside);
@@ -348,7 +349,7 @@ impl App {
             ui.painter().rect_filled(rect, 12.0, glass::veil(22));
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, word, FontId::proportional(12.5), ink());
         }
-        self.tile_frame(ui, rect, &resp, selected, word);
+        self.tile_frame(ui, rect, &resp, selected, if live { l!("Живий фон Glassgram", "Glassgram live background") } else { word });
         resp.clicked()
     }
 
@@ -478,7 +479,8 @@ impl App {
         glass::glass(ui.painter(), rect, Glass::panel(26.0).with_shadow());
         let inner = rect.shrink(18.0);
         let title = if peer.is_some() { l!("Фон і тема чату", "Chat wallpaper and theme") } else { l!("Фон чату", "Chat background") };
-        ui.painter().text(pos2(inner.left() + 4.0, inner.top() + 12.0), Align2::LEFT_CENTER, title, FontId::proportional(17.0), ink());
+        let title_r = ui.painter().text(pos2(inner.left() + 4.0, inner.top() + 12.0), Align2::LEFT_CENTER, title, FontId::proportional(17.0), ink());
+        a11y::title(ui, title_r, "wall-picker", title);
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));
         let mut done = glass::icon_button(ui, close, "wall-close", Icon::Close, false, true).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
         let footer = if peer.is_none() { 44.0 } else { 0.0 };
@@ -522,7 +524,7 @@ impl App {
                     Some(_) if private && self.word_tile(ui, TILE, l!("Як усюди", "Same as everywhere"), own.is_none(), false) => chose_wall = Some(None),
                     _ => {}
                 }
-                for w in list.iter().flatten() {
+                for (k, w) in list.iter().flatten().enumerate() {
                     let selected = match peer {
                         Some(_) => own == Some(w.id),
                         None => match &self.wallpapers.pending {
@@ -531,7 +533,8 @@ impl App {
                             None => self.wallpapers.files.get(&w.doc).is_some_and(|p| w.spec(Some(p.clone())) == global),
                         },
                     };
-                    if self.wall_tile(ui, w, selected, w.id) && (peer.is_none() || private) {
+                    let n = k + 1;
+                    if self.wall_tile(ui, w, selected, &lf!("Фон {n}", "Wallpaper {n}")) && (peer.is_none() || private) {
                         chose_wall = Some(Some(w.clone()));
                     }
                 }

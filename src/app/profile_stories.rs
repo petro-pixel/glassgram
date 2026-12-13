@@ -189,6 +189,8 @@ impl App {
             for (i, s) in row.iter().enumerate() {
                 let cell = Rect::from_min_size(pos2(r.left() + i as f32 * (side + GAP), r.top()), vec2(side, h));
                 let resp = ui.interact(cell, ui.scope_id().with(("story-tile", s.id)), Sense::click());
+                let n = row_k * COLS + i + 1;
+                a11y::button(&resp, &if s.video { lf!("Історія {n}, відео", "Story {n}, video") } else { lf!("Історія {n}", "Story {n}") });
                 let p = ui.painter();
                 match self.textures.get(&ImgKey::Story(peer, s.id)) {
                     Some(t) => glass::image_rounded(p, cell, 10.0, t.id(), t.size_vec2()),
@@ -234,6 +236,7 @@ impl App {
         if story.reactions > 0 {
             label = format!("{label}  ❤ {}", story.reactions);
         }
+        let name = format!("{}: {label}", l!("Хто переглянув", "Who viewed"));
         let painter = ui.painter().clone();
         let g = painter.layout_no_wrap(label, FontId::proportional(13.5), glass::ON_DARK);
         let pill = Rect::from_min_size(pos2(bar.left(), bar.center().y - 18.0), vec2(g.size().x + 44.0, 36.0));
@@ -245,6 +248,7 @@ impl App {
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
+        a11y::expander(&resp, open, &name);
         let resp = resp.on_hover_text(l!("Хто переглянув", "Who viewed"));
         if resp.clicked() {
             if open {

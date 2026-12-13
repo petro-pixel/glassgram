@@ -51,7 +51,8 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for (w, label) in [(Who::All, l!("Усі", "Everybody")), (Who::Premium, l!("Контакти й Premium", "Contacts and Premium")), (Who::Paid, l!("Платні повідомлення", "Paid messages"))] {
                 let (r, _) = ui.allocate_exact_size(vec2(170.0, 30.0), Sense::hover());
-                if glass::button(ui, r, ("who-can-message", w as u8), label, who == w, true).clicked() && who != w {
+                let resp = glass::button(ui, r, ("who-can-message", w as u8), label, who == w, true);
+                if a11y::picked(resp, who == w, label).clicked() && who != w {
                     p.premium_only = w == Who::Premium;
                     p.paid_stars = (w == Who::Paid).then_some(PRICE_START);
                 }
@@ -63,6 +64,7 @@ impl App {
             ui.label(egui::RichText::new(l!("Ціна одного повідомлення", "Price per message")).color(ink()).size(13.5));
             ui.spacing_mut().slider_width = 220.0;
             let resp = ui.add(egui::Slider::new(&mut price, PRICE_MIN..=PRICE_MAX).logarithmic(true).text("⭐"));
+            a11y::name(&resp, l!("Ціна одного повідомлення в зірках", "Price per message in Stars"));
             // The server gets the price once the slider is let go, not on every step.
             if resp.dragged() {
                 self.privacy.price = Some(price);
@@ -163,6 +165,9 @@ impl App {
             let open = self.privacy.open == Some((key, allow));
             let w = ui.available_width();
             let (row, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+            let n = list.len();
+            let count = if n == 0 { l!("нікого", "no one").to_owned() } else { lp!(n, ["{n} виняток", "{n} винятки", "{n} винятків"], ["{n} exception", "{n} exceptions"]) };
+            a11y::expander(&resp, open, &format!("{}: {label}, {count}", key.title()));
             let p = ui.painter();
             if resp.hovered() {
                 p.rect_filled(row, 12.0, glass::veil(16));
@@ -187,7 +192,8 @@ impl App {
                     glass::avatar(p, pos2(r.left() + 30.0, r.center().y), 14.0, &c.title, c.id.bot_api_dialog_id_unchecked(), None, self.textures.get(&ImgKey::Avatar(c.id)));
                     p.galley(pos2(r.left() + 52.0, r.center().y - 9.0), elided(ui, &c.title, 14.0, ink(), w - 110.0), ink());
                     let x = Rect::from_center_size(pos2(r.right() - 18.0, r.center().y), vec2(32.0, 32.0));
-                    if glass::icon_button(ui, x, ("privacy-ex-remove", c.id.bot_api_dialog_id_unchecked(), allow), Icon::Close, false, true).on_hover_text(l!("Прибрати", "Remove")).clicked() {
+                    let resp = glass::icon_button(ui, x, ("privacy-ex-remove", c.id.bot_api_dialog_id_unchecked(), allow), Icon::Close, false, true);
+                    if a11y::named(resp, &lf!("Прибрати: {}", "Remove: {}", c.title)).on_hover_text(l!("Прибрати", "Remove")).clicked() {
                         remove = Some((allow, c.id));
                     }
                 }
@@ -220,7 +226,8 @@ impl App {
         glass::glass(ui.painter(), rect, Glass::panel(26.0).with_shadow());
         let inner = rect.shrink(18.0);
         let title = if pick.allow { l!("Завжди дозволяти", "Always allow") } else { l!("Ніколи не дозволяти", "Never allow") };
-        ui.painter().text(inner.left_top(), Align2::LEFT_TOP, title, FontId::proportional(17.0), ink());
+        let title_r = ui.painter().text(inner.left_top(), Align2::LEFT_TOP, title, FontId::proportional(17.0), ink());
+        a11y::title(ui, title_r, "privacy-pick", title);
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));
         let mut done = glass::icon_button(ui, close, "privacy-pick-close", Icon::Close, false, true).clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         let field = Rect::from_min_size(pos2(inner.left(), inner.top() + 40.0), vec2(inner.width(), 38.0));
@@ -250,6 +257,7 @@ impl App {
             for c in &candidates {
                 let w = ui.available_width();
                 let (r, resp) = ui.allocate_exact_size(vec2(w, 46.0), Sense::click());
+                a11y::button(&resp, &c.title);
                 let p = ui.painter();
                 if resp.hovered() {
                     p.rect_filled(r, 14.0, glass::veil(16));
