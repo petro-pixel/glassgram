@@ -89,6 +89,16 @@ impl App {
     }
 
     /// Opts for sending the draft: no preview if the user turned it off.
+    /// Emoji for a keyword typed in the panel's search field, from the same lists as `:word`.
+    pub(super) fn emoji_search(&mut self, query: &str) -> Vec<(String, String)> {
+        for lang in ["en".to_owned(), self.settings.lang.shown_code()] {
+            if self.suggest.emoji.asked.insert(lang.clone()) {
+                self.send(Cmd::LoadEmojiKeywords(lang));
+            }
+        }
+        self.suggest.emoji.find(query)
+    }
+
     pub(super) fn link_preview_off(&self) -> bool {
         self.suggest.link.is_some() && self.suggest.link == self.suggest.dismissed
     }

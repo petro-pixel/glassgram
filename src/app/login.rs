@@ -310,6 +310,7 @@ impl App {
                 self.history.clear();
                 self.textures.clear();
                 self.custom_emoji.clear();
+                self.reset_emoji_sets();
                 self.selected = None;
                 self.screen = Screen::Login(Step::Creds);
             }

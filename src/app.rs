@@ -77,6 +77,7 @@ mod confirm;
 mod gifts;
 mod textures;
 mod emojikw;
+mod emoji_sets;
 mod emojipanel;
 mod newchat;
 mod quote;
@@ -544,6 +545,7 @@ pub struct App {
     own_stickers: own_stickers::OwnStickers,
     /// Skin tones picked in the emoji tab and its open tone row.
     emoji_panel: emojipanel::EmojiPanel,
+    emoji_sets: emoji_sets::EmojiSets,
     uploads: Vec<Upload>,
     /// Selected messages of the open chat.
     picked: Vec<i32>,
@@ -860,6 +862,7 @@ impl App {
             stickers: stickers::StickerPanel::default(),
             own_stickers: own_stickers::OwnStickers::default(),
             emoji_panel: emojipanel::EmojiPanel::default(),
+            emoji_sets: emoji_sets::EmojiSets::default(),
             uploads: Vec::new(),
             picked: Vec::new(),
             forward: None,
@@ -1056,6 +1059,7 @@ impl App {
             ev @ (Ev::Exported { .. } | Ev::ExportProgress { .. } | Ev::Scheduled { .. }) => self.dialogs_event(ev),
             ev @ (Ev::InlineResults { .. } | Ev::UploadProgress { .. } | Ev::UploadDone(..)) => self.composer_event(ev),
             ev @ (Ev::Stickers(..) | Ev::StickerSet(..) | Ev::StickerSetChanged(..) | Ev::FoundStickerSets { .. } | Ev::FavedStickers(..) | Ev::SavedGifs(..)) => self.stickers_event(ev),
+            ev @ (Ev::EmojiSets(..) | Ev::EmojiSet(..)) => self.emoji_sets_event(ev),
             Ev::OwnStickers(ev) => self.own_stickers_event(ev),
             ev @ (Ev::MediaReady { .. } | Ev::Listened { .. }) => self.media_event(ev),
             ev @ (Ev::Music { .. } | Ev::SavedMusic { .. }) => self.music_event(ev),
@@ -1711,6 +1715,7 @@ impl eframe::App for App {
             self.send(Cmd::ReloadImages(reload));
         }
         self.custom_emoji_frame(ui.ctx());
+        self.emoji_sets_frame(ui.ctx());
         let events: Vec<Ev> = self.backend.as_ref().map(|b| b.rx.try_iter().collect()).unwrap_or_default();
         let account = self.accounts.active;
         self.poll_web_apps();

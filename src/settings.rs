@@ -154,6 +154,14 @@ pub struct Settings {
     pub loop_stickers: bool,
     /// Stickers for an emoji typed alone in the field, above it.
     pub suggest_stickers: bool,
+    /// A message of one to three emoji is drawn large, without a bubble.
+    pub large_emoji: bool,
+    /// The skin tone of emoji without a tone of their own: 0 none, 1…5 light to dark.
+    pub emoji_tone: u8,
+    /// Tones picked for single emoji in the panel (0 is "none" on purpose), in the order picked.
+    pub emoji_tones: Vec<(String, u8)>,
+    /// Emoji picked lately, newest first.
+    pub recent_emoji: Vec<String>,
     pub density: Density,
     /// Local cache limit in GB; 0 — no limit.
     pub cache_limit_gb: u32,
@@ -176,10 +184,12 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None }
+        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None }
     }
 }
 
+/// Recent emoji kept for the top of the panel.
+pub const RECENT_EMOJI: usize = 30;
 pub const SCALES: [f32; 6] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 pub const TEXT_SIZES: [f32; 4] = [13.0, 15.0, 17.0, 19.0];
 
@@ -216,6 +226,12 @@ impl Settings {
                 "ctrl_enter" => s.ctrl_enter = flag,
                 "loop_stickers" => s.loop_stickers = flag,
                 "suggest_stickers" => s.suggest_stickers = flag,
+                "large_emoji" => s.large_emoji = flag,
+                "emoji_tone" => s.emoji_tone = v.parse().ok().filter(|t| *t <= 5).unwrap_or(0),
+                "emoji_tones" => {
+                    s.emoji_tones = v.split_whitespace().filter_map(|x| x.rsplit_once(':')).filter_map(|(e, t)| Some((e.to_owned(), t.parse().ok().filter(|t| *t <= 5)?))).collect();
+                }
+                "recent_emoji" => s.recent_emoji = v.split_whitespace().take(RECENT_EMOJI).map(str::to_owned).collect(),
                 "cache_limit_gb" => s.cache_limit_gb = v.parse().unwrap_or(0),
                 "autodl" => s.autodl = AutoDownload::parse(v),
                 "reduce_transparency" => s.reduce_transparency = flag,
@@ -247,7 +263,7 @@ impl Settings {
         let _ = std::fs::create_dir_all(&dir);
         let b = |v: bool| if v { "1" } else { "0" };
         let text = format!(
-            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\n{}",
+            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\n{}",
             self.lang.code(),
             match self.theme {
                 Theme::System => "system",
@@ -277,6 +293,10 @@ impl Settings {
             self.proxies.join(" "),
             self.skip_translate.join(" "),
             b(self.spellcheck),
+            b(self.large_emoji),
+            self.emoji_tone,
+            self.emoji_tones.iter().map(|(e, t)| format!("{e}:{t}")).collect::<Vec<_>>().join(" "),
+            self.recent_emoji.join(" "),
             self.spell_langs.as_ref().map(|l| format!("spell_langs={}\n", l.join(" "))).unwrap_or_default()
         );
         // Holds the local passcode hash, so owner-only.
