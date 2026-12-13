@@ -33,6 +33,7 @@ pub enum Icon {
     Bookmark,
     Forward,
     Trash,
+    Tag,
     Copy,
     Download,
     Clock,
@@ -174,6 +175,7 @@ fn svg(icon: Icon) -> Option<&'static str> {
         Icon::Camera => include_str!("../assets/icons/camera.svg"),
         Icon::Bookmark => include_str!("../assets/icons/bookmark.svg"),
         Icon::Trash => include_str!("../assets/icons/trash-2.svg"),
+        Icon::Tag => include_str!("../assets/icons/tag.svg"),
         Icon::Copy => include_str!("../assets/icons/copy.svg"),
         Icon::Download => include_str!("../assets/icons/download.svg"),
         Icon::Clock => include_str!("../assets/icons/clock.svg"),
@@ -361,6 +363,7 @@ pub fn name(icon: Icon) -> &'static str {
         Icon::Bookmark => l!("Збережені", "Saved Messages"),
         Icon::Forward => l!("Переслати", "Forward"),
         Icon::Trash => l!("Видалити", "Delete"),
+        Icon::Tag => l!("Тег", "Tag"),
         Icon::Copy => l!("Копіювати", "Copy"),
         Icon::Download => l!("Завантажити", "Download"),
         Icon::Clock => l!("Відкладені", "Scheduled"),
@@ -520,7 +523,7 @@ mod tests {
     fn lucide_svgs_parse() {
         let all = [
             Icon::Check, Icon::Close, Icon::Search, Icon::Reload, Icon::Power, Icon::Attach, Icon::Smile, Icon::Reply, Icon::Pencil,
-            Icon::Pin, Icon::Muted, Icon::Channel, Icon::Bot, Icon::File, Icon::Camera, Icon::Bookmark, Icon::Forward, Icon::Trash,
+            Icon::Pin, Icon::Muted, Icon::Channel, Icon::Bot, Icon::File, Icon::Camera, Icon::Bookmark, Icon::Forward, Icon::Trash, Icon::Tag,
             Icon::Copy, Icon::Download, Icon::Clock, Icon::Location, Icon::ChevronLeft, Icon::ChevronRight, Icon::Bell, Icon::Mic,
             Icon::Gear, Icon::Lock, Icon::ChevronDown, Icon::ChevronUp, Icon::At, Icon::Heart, Icon::Eye, Icon::List, Icon::Link, Icon::Commands,
             Icon::Info, Icon::Phone, Icon::User, Icon::Chat, Icon::Folder, Icon::Globe, Icon::Laptop, Icon::Chats, Icon::Users,

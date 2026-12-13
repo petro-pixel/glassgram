@@ -9,7 +9,7 @@ use grammers_client::session::types::{PeerAuth, PeerId, PeerRef};
 use libsql::{Connection, params};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::backend::{ChatInfo, Ev, Msg, Queued, Reaction, make_private};
+use crate::backend::{ChatInfo, Ev, FactCheck, Msg, Queued, Reaction, make_private};
 
 /// Bump when the shape of `Msg` or `ChatInfo` changes: the old cache is then simply wiped.
 const VERSION: i64 = 1;
@@ -39,6 +39,8 @@ enum Op {
     Msgs(Vec<Msg>),
     Delete { peer: Option<PeerId>, ids: Vec<i32> },
     Reactions { peer: PeerId, id: i32, reactions: Vec<Reaction> },
+    /// Fetched fact checks: the next launch shows them before asking again.
+    FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
     /// A page of history older than `before` (or the newest one).
     History { peer: PeerId, before: Option<i32>, limit: usize, reply: oneshot::Sender<Vec<Msg>> },
     Clear,
@@ -117,6 +119,7 @@ impl Cache {
             Ev::NewMsg(m) | Ev::Edited(m) => Op::Msgs(vec![m.clone()]),
             Ev::Deleted { ids, peer } => Op::Delete { peer: *peer, ids: ids.clone() },
             Ev::Reactions { peer, id, reactions, .. } => Op::Reactions { peer: *peer, id: *id, reactions: reactions.clone() },
+            Ev::FactChecks { peer, checks } if !checks.is_empty() => Op::FactChecks { peer: *peer, checks: checks.clone() },
             _ => return,
         };
         let _ = self.0.send(op);
@@ -203,15 +206,11 @@ async fn apply(conn: &Connection, op: Op) -> Result<(), libsql::Error> {
             }
             tx.commit().await?;
         }
-        Op::Reactions { peer, id, reactions } => {
-            let mut rows = conn.query("SELECT data FROM messages WHERE peer = ?1 AND id = ?2", params![key(peer), id]).await?;
-            if let Some(row) = rows.next().await?
-                && let Ok(mut m) = serde_json::from_str::<Msg>(&row.get::<String>(0)?)
-            {
-                m.reactions = reactions;
-                if let Ok(data) = serde_json::to_string(&m) {
-                    conn.execute("UPDATE messages SET data = ?3 WHERE peer = ?1 AND id = ?2", params![key(peer), id, data]).await?;
-                }
+        Op::Reactions { peer, id, reactions } => patch(conn, peer, id, |m| m.reactions = reactions).await?,
+        Op::FactChecks { peer, checks } => {
+            for (id, check) in checks {
+                // An empty one was removed: the message no longer has a fact check.
+                patch(conn, peer, id, |m| m.factcheck = (!check.text.is_empty()).then_some(check)).await?;
             }
         }
         Op::History { peer, before, limit, reply } => {
@@ -253,6 +252,20 @@ async fn apply(conn: &Connection, op: Op) -> Result<(), libsql::Error> {
                 }
             }
             let _ = reply.send(list);
+        }
+    }
+    Ok(())
+}
+
+/// Changes one cached message, if it is there.
+async fn patch(conn: &Connection, peer: PeerId, id: i32, edit: impl FnOnce(&mut Msg)) -> Result<(), libsql::Error> {
+    let mut rows = conn.query("SELECT data FROM messages WHERE peer = ?1 AND id = ?2", params![key(peer), id]).await?;
+    if let Some(row) = rows.next().await?
+        && let Ok(mut m) = serde_json::from_str::<Msg>(&row.get::<String>(0)?)
+    {
+        edit(&mut m);
+        if let Ok(data) = serde_json::to_string(&m) {
+            conn.execute("UPDATE messages SET data = ?3 WHERE peer = ?1 AND id = ?2", params![key(peer), id, data]).await?;
         }
     }
     Ok(())
@@ -332,6 +345,8 @@ mod tests {
             cache.observe(&Ev::NewMsg(msg(user, 9)));
             cache.observe(&Ev::Deleted { ids: vec![9], peer: None });
             cache.observe(&Ev::Deleted { ids: vec![60], peer: Some(peer) });
+            let check = FactCheck { country: "UA".into(), text: "context".into(), ..FactCheck::default() };
+            cache.observe(&Ev::FactChecks { peer, checks: vec![(59, check), (58, FactCheck::default())] });
             cache.flush().await;
         }
         let cache = Cache::spawn(file.clone());
@@ -341,6 +356,9 @@ mod tests {
         assert_eq!(start.refs, vec![PeerRef { id: user, auth: PeerAuth::from_hash(42) }]);
         let last: Vec<i32> = cache.history(peer, None, 5).await.iter().map(|m| m.id).collect();
         assert_eq!(last, vec![55, 56, 57, 58, 59]);
+        let shown = cache.history(peer, None, 2).await;
+        assert_eq!(shown[1].factcheck.as_ref().map(|c| c.text.as_str()), Some("context"));
+        assert!(shown[0].factcheck.is_none());
         let older: Vec<i32> = cache.history(peer, Some(3), 50).await.iter().map(|m| m.id).collect();
         assert_eq!(older, vec![1, 2]);
         assert!(cache.history(user, None, 50).await.is_empty());

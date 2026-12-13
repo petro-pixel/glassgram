@@ -192,7 +192,8 @@ Glassgram у трей; вийти — через меню іконки в тре
 | `src/app/aicompose.rs`, `src/backend/aicompose.rs` | Редактор ШІ для чернетки: виправлення, емодзі, переклад, тони (`composeMessageWithAI`, `aicompose.getTones`) |
 | `src/app/giveaways.rs`, `src/backend/giveaways.rs` | Картки розіграшів і результатів, «Про розіграш» (`payments.getGiveawayInfo`) |
 | `src/app/ephemeral.rs`, `src/backend/ephemeral.rs` | Відповіді ботів, які бачите лише ви (ефемерні повідомлення): картки над низом чату, їхні кнопки |
-| `src/app/factcheck.rs`, `src/backend/factcheck.rs` | Перевірки фактів під повідомленнями (`getFactCheck` для показаних із `need_check`, згортання), теги учасників біля імен авторів |
+| `src/app/factcheck.rs`, `src/backend/factcheck.rs` | Перевірки фактів під повідомленнями (`getFactCheck` для показаних із `need_check`, згортання, назви країн, зберігаються в кеші), додавання й редагування для фактчекерів (`editFactCheck` / `deleteFactCheck`), теги учасників біля імен авторів |
+| `src/app/member_tags.rs`, `src/backend/member_tags.rs` | Теги учасників: «Додати тег» / «Змінити тег» у меню учасника (`editChatParticipantRank`), теги в списку учасників із сирих учасників, живе `updateChatParticipantRank` |
 | `src/app/calendar.rs` | Календар «Перейти до дати» над чатом (запит — `Cmd::JumpToDate` у `src/backend/chatview.rs`) |
 | `src/app/notify.rs`, `src/backend/notify.rs` | Сповіщення для чатів: типові налаштування для особистих чатів, груп і каналів, винятки, стан чату за його категорією |
 | `src/app/alerts.rs` | Сповіщення про повідомлення: кнопки «Відповісти» й «Позначити прочитаним», клік відкриває чат, одне сповіщення на чат із лічильником (Linux) |

@@ -104,6 +104,7 @@ pub(super) fn raw_event(u: &tl::enums::Update, names: &Names, notifs: &notify::N
         U::TranscribedAudioFile(t) => dictation::update_event(t),
         U::EditForumTopic(t) => topics::update_event(t),
         U::StoriesStealthMode(s) => stories::stealth_event(&s.stealth_mode),
+        U::ChatParticipantRank(r) => member_tags::update_event(r, names),
         U::SavedReactionTags => Ev::SavedTagsChanged,
         U::AttachMenuBots => Ev::AttachBotsChanged,
         U::SavedRingtones => Ev::RingtonesChanged,

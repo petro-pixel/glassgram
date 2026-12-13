@@ -129,6 +129,7 @@ mod communities_list;
 mod links;
 mod botbuttons;
 mod factcheck;
+mod member_tags;
 mod instant_view;
 mod videoplayer;
 mod music;
@@ -268,6 +269,8 @@ enum Action {
     Game(i32),
     /// "Learn more" about the message's giveaway.
     Giveaway(i32),
+    /// Add or change a channel post's fact check (checkers only).
+    FactCheck(i32),
 }
 
 /// What is being scheduled: a draft from the input field or an already scheduled message (time change).
@@ -645,6 +648,7 @@ pub struct App {
     ephemeral: ephemeral::Ephemeral,
     communities: communities::Communities,
     fact_checks: factcheck::FactChecks,
+    member_tags: member_tags::MemberTags,
     instant_view: instant_view::InstantView,
     edit_media: editmedia::EditMedia,
     websites: websites::Websites,
@@ -947,6 +951,7 @@ impl App {
             ephemeral: ephemeral::Ephemeral::default(),
             communities: communities::Communities::default(),
             fact_checks: factcheck::FactChecks::default(),
+            member_tags: member_tags::MemberTags::default(),
             instant_view: instant_view::InstantView::default(),
             edit_media: editmedia::EditMedia::default(),
             websites: websites::Websites::default(),
@@ -1235,7 +1240,9 @@ impl App {
             Ev::CommunityCandidates(list) => self.on_community_candidates(list),
             Ev::CommunityEdited(result) => self.on_community_edited(result),
             Ev::EphemeralGone { peer, ids } => self.on_ephemeral_gone(peer, ids),
+            Ev::MemberTag { chat, user, name, tag } => self.on_member_tag(chat, user, &name, tag),
             Ev::FactChecks { peer, checks } => self.on_fact_checks(peer, checks),
+            Ev::FactCheckRights { can_edit, limit } => self.on_fact_check_rights(can_edit, limit),
             Ev::InstantView { url, result } => self.on_instant_view(url, result),
             ev @ (Ev::TranslationOffer { .. } | Ev::TranslatedMany { .. }) => self.chat_translate_event(ev),
             ev @ (Ev::WebAppOpened(_) | Ev::BotMenuApp { .. } | Ev::WebAppMethodResult { .. } | Ev::BotWriteAccess { .. } | Ev::PhoneShared { .. }) => self.web_app_event(ev),
@@ -1573,7 +1580,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) => {}
+            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) => {}
         }
     }
 
@@ -1798,6 +1805,8 @@ impl eframe::App for App {
         self.url_auth_view(ui);
         self.contact_form_view(ui);
         self.polls_view(ui);
+        self.fact_check_view(ui);
+        self.member_tag_view(ui);
         self.share_view(ui);
         self.todo_view(ui);
         self.send_box_view(ui);

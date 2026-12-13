@@ -88,6 +88,7 @@ enum Do {
     Copy(String),
     OpenUrl(String),
     Member(ChatInfo),
+    MemberTag(Member),
     Photo(i32),
     Jump(Msg),
     Tab(Tab),
@@ -198,6 +199,15 @@ impl App {
             Some(p) if p != info.peer => self.open_info(p),
             None => self.info = None,
             _ => {}
+        }
+    }
+
+
+    /// A member's tag changed: the list shows it at once.
+    pub(super) fn retag_member(&mut self, user: PeerId, tag: &str) {
+        let Some(info) = &mut self.info else { return };
+        for m in info.members.iter_mut().filter(|m| m.chat.id == user && m.role == MemberRole::Member) {
+            m.rank = tag.trim().to_owned();
         }
     }
 
@@ -470,6 +480,7 @@ impl App {
             Do::Manage(page) => self.open_manage(peer, page),
             Do::Boost(admin) => self.open_boosts(peer, chat.title.clone(), chat.kind == ChatKind::Channel, admin),
             Do::ManageMember(m, pick) => self.manage_member(peer, &m, pick),
+            Do::MemberTag(m) => self.open_member_tag(peer, &m),
             Do::AddContact => self.open_contact_form(Some((peer, &chat.title))),
             Do::Unblock => self.send(Cmd::Block { peer, blocked: false }),
             Do::Qr(username) => self.open_user_qr(&username, false),
@@ -702,9 +713,15 @@ impl App {
                 todo.push(Do::Member(m.chat.clone()));
             }
             // Admins act on members from the menu, as in Telegram Desktop.
-            if let Some(d) = info.details.as_ref().filter(|d| d.my_rights.is_some() && m.chat.kind != ChatKind::Saved) {
+            if let Some(d) = info.details.as_ref().filter(|d| (d.my_rights.is_some() && m.chat.kind != ChatKind::Saved) || super::member_tags::may_tag(m, d)) {
                 resp.context_menu(|ui| {
-                    if let Some(pick) = super::manage::member_menu(ui, m, d, channel) {
+                    if super::member_tags::may_tag(m, d) && super::member_tags::tag_menu(ui, m) {
+                        todo.push(Do::MemberTag(m.clone()));
+                        ui.close();
+                    }
+                    if m.chat.kind != ChatKind::Saved
+                        && let Some(pick) = super::manage::member_menu(ui, m, d, channel)
+                    {
                         todo.push(Do::ManageMember(m.clone(), pick));
                     }
                 });

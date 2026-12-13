@@ -165,6 +165,8 @@ pub struct ChatDetails {
     pub my_rights: Option<AdminRights>,
     /// A basic group: admins have no separate rights, members no restrictions.
     pub basic_group: bool,
+    /// Members may set their own tag (`edit_rank` is not banned by default).
+    pub tag_self: bool,
     /// Join requests waiting for approval (admins who may invite).
     pub requests: i32,
     /// The cover from the profile colour.
@@ -239,39 +241,22 @@ impl Worker {
                 let r = self.peer_ref(peer)?;
                 let (refs, names, loader) = (self.refs.clone(), self.names.clone(), self.loader.clone());
                 tokio::spawn(async move {
-                    let mut iter = client.iter_participants(r);
-                    // Supergroups are searched by the server; small groups are filtered here.
-                    if peer.kind() == PeerKind::Channel {
-                        iter = iter.filter(if admins {
-                            tl::types::ChannelParticipantsAdmins {}.into()
-                        } else if query.is_empty() {
-                            tl::types::ChannelParticipantsRecent {}.into()
-                        } else {
-                            tl::types::ChannelParticipantsSearch { q: query.clone() }.into()
-                        });
-                    }
+                    // Raw participants: the iterator keeps only admins' titles, not members' tags.
+                    let (raw, users) = match super::member_tags::members(&client, r, &query, admins, MEMBERS_LIMIT as i32).await {
+                        Ok(x) => x,
+                        Err(e) => {
+                            out.send(Ev::Error(lf!("Учасники: {e}", "Members: {e}")));
+                            return;
+                        }
+                    };
                     let q = query.to_lowercase();
                     let mut list = Vec::new();
-                    while list.len() < MEMBERS_LIMIT {
-                        let p = match iter.next().await {
-                            Ok(Some(p)) => p,
-                            Ok(None) => break,
-                            Err(e) => {
-                                out.send(Ev::Error(lf!("Учасники: {e}", "Members: {e}")));
-                                return;
-                            }
-                        };
-                        use grammers_client::peer::Role;
-                        let (role, rank) = match &p.role {
-                            Role::Creator(c) => (MemberRole::Owner, c.rank().unwrap_or_default().to_owned()),
-                            Role::Admin(a) => (MemberRole::Admin, a.rank().unwrap_or_default().to_owned()),
-                            Role::Banned(_) | Role::Left(_) => continue,
-                            _ => (MemberRole::Member, String::new()),
-                        };
+                    for (id, role, rank) in raw {
                         if admins && role == MemberRole::Member {
                             continue;
                         }
-                        let user = Peer::User(p.user);
+                        let Some(raw_user) = users.iter().find(|u| u.id() == id) else { continue };
+                        let user = Peer::User(grammers_client::peer::User::from_raw(&client, raw_user.clone()));
                         let name = peer_title(&user);
                         let username = user.username().unwrap_or_default().to_lowercase();
                         if peer.kind() != PeerKind::Channel && !q.is_empty() && !name.to_lowercase().contains(&q) && !username.contains(&q) {
@@ -529,6 +514,7 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 d.can_ttl = c.creator || matches!(&c.admin_rights, Some(tl::enums::ChatAdminRights::Rights(a)) if a.delete_messages);
                 d.rights = Some(ChatRights::from_banned(c.default_banned_rights.as_ref()));
                 d.my_rights = AdminRights::of_chat(c.creator, c.admin_rights.as_ref());
+                d.tag_self = super::member_tags::may_tag_self(c.default_banned_rights.as_ref());
             }
             d.basic_group = true;
             if !d.can_edit {
@@ -569,6 +555,7 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 d.username = first_username(c.username, c.usernames);
                 d.admin_log = c.creator || c.admin_rights.is_some();
                 d.my_rights = AdminRights::of_chat(c.creator, c.admin_rights.as_ref());
+                d.tag_self = super::member_tags::may_tag_self(c.default_banned_rights.as_ref());
                 d.can_edit = c.creator || matches!(&c.admin_rights, Some(tl::enums::ChatAdminRights::Rights(a)) if a.change_info);
                 d.can_ttl = c.creator || matches!(&c.admin_rights, Some(tl::enums::ChatAdminRights::Rights(a)) if a.delete_messages);
                 if c.megagroup {
