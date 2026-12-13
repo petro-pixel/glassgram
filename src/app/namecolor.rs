@@ -163,8 +163,9 @@ pub(super) fn quote_pattern(p: &Painter, r: Rect, pattern: Option<i64>, tone: Co
 }
 
 /// A round swatch; several tones share it in slices, like the multi-colour stripes.
-fn swatch(ui: &mut Ui, tones: &[Color32], selected: bool, locked: bool) -> egui::Response {
+fn swatch(ui: &mut Ui, tones: &[Color32], selected: bool, locked: bool, label: &str) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+    a11y::radio(&resp, selected, &locked_label(label, locked));
     let p = ui.painter();
     let c = r.center();
     let rad = SWATCH / 2.0 - 4.0;
@@ -251,13 +252,16 @@ fn pattern_row(ui: &mut Ui, picked: Option<i64>, patterns: &[i64], locked: bool)
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+        a11y::radio(&resp, picked.is_none(), l!("Без візерунка", "No pattern"));
         status_cell(ui, r, &resp, picked.is_none());
         icons::draw(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(18.0)), Icon::Close, ink_dim());
         if resp.on_hover_text(l!("Без візерунка", "No pattern")).clicked() {
             out = Some(None);
         }
-        for &id in patterns {
+        for (k, &id) in patterns.iter().enumerate() {
             let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+            let n = k + 1;
+            a11y::radio(&resp, picked == Some(id), &locked_label(&lf!("Візерунок {n}", "Pattern {n}"), locked));
             status_cell(ui, r, &resp, picked == Some(id));
             // One-colour emoji: in the text colour they read in both themes.
             custom_emoji::paint_tinted(ui.painter(), id, Rect::from_center_size(r.center(), Vec2::splat(24.0)), ink());
@@ -292,9 +296,15 @@ fn look_picker(ui: &mut Ui, slot: &mut Option<Look>, c: Picker<'_>, preview: imp
     let worn = c.saved.0.filter(|x| glass::is_collectible(*x));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-        for id in worn.into_iter().chain(c.ids.iter().copied()) {
+        for (k, id) in worn.into_iter().chain(c.ids.iter().copied()).enumerate() {
             let lock = c.locked && Some(id) != worn;
-            if premium_tip(swatch(ui, &(c.tones)(id), picked.0.or(c.fallback) == Some(id), lock), lock).clicked() {
+            let label = if Some(id) == worn {
+                l!("Колекційний колір", "Collectible color").to_owned()
+            } else {
+                let n = k + 1 - usize::from(worn.is_some());
+                lf!("Колір {n}", "Color {n}")
+            };
+            if premium_tip(swatch(ui, &(c.tones)(id), picked.0.or(c.fallback) == Some(id), lock, &label), lock).clicked() {
                 // A gift's pattern belongs to the gift and doesn't carry over to a plain colour.
                 let pattern = if Some(id) == worn {
                     c.saved.1
@@ -343,7 +353,9 @@ fn term_row(ui: &mut Ui, s: &mut NameColors, p: &Profile, current: Option<i64>, 
         for (k, term) in STATUS_TERMS.into_iter().enumerate() {
             let selected = if term.is_none() { s.term.is_none() && p.emoji_until.is_none() } else { s.term == term };
             let (r, _) = ui.allocate_exact_size(vec2(76.0, 32.0), Sense::hover());
-            if glass::button(ui, r, ("status-term", k), &term_label(term), selected, p.premium).clicked() {
+            let resp = glass::button(ui, r, ("status-term", k), &term_label(term), selected, p.premium);
+            a11y::radio(&resp, selected, &term_label(term));
+            if resp.clicked() {
                 s.term = term;
                 if !selected && current.is_some() {
                     cmd = Some(Cmd::SetEmojiStatus { id: current, until: term.map(|t| (now + t) as i32) });
@@ -388,13 +400,16 @@ pub(super) fn appearance_section(ui: &mut Ui, s: &mut NameColors, p: &Profile, n
                 ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
                 // "None" first, then the statuses: one click sets it, like in Telegram.
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                a11y::radio(&resp, current.is_none(), l!("Без статусу", "No status"));
                 status_cell(ui, r, &resp, current.is_none());
                 icons::draw(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(18.0)), Icon::Close, ink_dim());
                 if resp.on_hover_text(l!("Без статусу", "No status")).clicked() && current.is_some() {
                     cmd = Some(Cmd::SetEmojiStatus { id: None, until: None });
                 }
-                for &id in &ids {
+                for (k, &id) in ids.iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                    let n = k + 1;
+                    a11y::radio(&resp, current == Some(id), &locked_label(&lf!("Статус {n}", "Status {n}"), locked));
                     status_cell(ui, r, &resp, current == Some(id));
                     custom_emoji::paint_id(ui.painter(), id, Rect::from_center_size(r.center(), Vec2::splat(26.0)));
                     if locked {
@@ -426,6 +441,11 @@ pub(super) fn appearance_section(ui: &mut Ui, s: &mut NameColors, p: &Profile, n
         )).color(ACCENT).size(12.5));
     }
     cmd
+}
+
+/// A locked choice says why to a screen reader too.
+fn locked_label(label: &str, locked: bool) -> String {
+    if locked { lf!("{label}, потрібен Telegram Premium", "{label}, needs Telegram Premium") } else { label.to_owned() }
 }
 
 /// Locked choices say why on hover.

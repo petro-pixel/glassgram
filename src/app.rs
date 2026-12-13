@@ -2025,6 +2025,7 @@ fn hit_row(ui: &mut Ui, hit: &SearchHit, query: &str, avatar: Option<&TextureHan
 
     // Snippet with the match highlighted.
     let text = quote(&hit.msg);
+    a11y::button(&resp, &if hit.chat.is_empty() { text.clone() } else { format!("{}: {text}", hit.chat) });
     let lower = text.to_lowercase();
     let q = query.trim().to_lowercase();
     let mut job = LayoutJob { wrap: TextWrapping::truncate_at_width(rect.right() - x - 10.0), ..Default::default() };

@@ -348,7 +348,8 @@ impl App {
             ChatKind::Saved => l!("Збережене", "Saved Messages"),
         };
         let top = Rect::from_min_size(rect.min, vec2(rect.width(), 56.0));
-        ui.painter().text(pos2(top.left() + 20.0, top.center().y), Align2::LEFT_CENTER, title, FontId::proportional(17.0), ink());
+        let title_r = ui.painter().text(pos2(top.left() + 20.0, top.center().y), Align2::LEFT_CENTER, title, FontId::proportional(17.0), ink());
+        super::a11y::title(ui, title_r, "info", &format!("{title}: {}", chat.title));
         let close = Rect::from_center_size(pos2(top.right() - 30.0, top.center().y), vec2(36.0, 36.0));
         if glass::icon_button(ui, close, "info-close", Icon::Close, false, true).on_hover_text(l!("Закрити", "Close")).clicked() {
             todo.push(Do::Close);
@@ -863,7 +864,8 @@ impl App {
         let rect = Rect::from_center_size(screen.center(), vec2(380.0, if can_revoke { 210.0 } else { 180.0 }));
         glass::glass(ui.painter(), rect, Glass::panel(24.0).with_shadow());
         let inner = rect.shrink(18.0);
-        ui.painter().text(inner.left_top(), Align2::LEFT_TOP, title, FontId::proportional(17.0), ink());
+        let title_r = ui.painter().text(inner.left_top(), Align2::LEFT_TOP, title, FontId::proportional(17.0), ink());
+        super::a11y::title(ui, title_r, "info-confirm", title);
         let job = LayoutJob::simple(body, FontId::proportional(14.0), ink_dim(), inner.width());
         let g = ui.painter().layout_job(job);
         ui.painter().galley(inner.left_top() + vec2(0.0, 30.0), g, ink_dim());
@@ -876,7 +878,8 @@ impl App {
         let revoke = (info.revoke && can_revoke) || (creator && what == Confirm::Delete && matches!(kind, ChatKind::Group | ChatKind::Channel));
         let half = (inner.width() - 8.0) / 2.0;
         let y = inner.bottom() - 34.0;
-        let cancel = glass::button(ui, Rect::from_min_size(pos2(inner.left(), y), vec2(half, 34.0)), "info-confirm-cancel", l!("Скасувати", "Cancel"), false, true).clicked();
+        let cancel = glass::button(ui, Rect::from_min_size(pos2(inner.left(), y), vec2(half, 34.0)), "info-confirm-cancel", l!("Скасувати", "Cancel"), false, true).clicked()
+            || ui.input(|i| i.key_pressed(egui::Key::Escape));
         let go = glass::button(ui, Rect::from_min_size(pos2(inner.right() - half, y), vec2(half, 34.0)), "info-confirm-go", action, true, true).clicked();
         if go {
             info.confirm = None;

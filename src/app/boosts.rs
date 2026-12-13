@@ -147,7 +147,7 @@ impl App {
         let Some(b) = &self.boosts.open else { return };
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
-        ui.interact(screen, ui.scope_id().with("boosts-bg"), Sense::click());
+        ui.interact(screen, ui.scope_id().with("boosts-bg"), Sense::CLICK);
         let h = match b.page {
             Page::Premium => 240.0,
             Page::Reassign(_) => 440.0,

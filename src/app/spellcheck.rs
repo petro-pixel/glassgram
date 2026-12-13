@@ -344,7 +344,9 @@ impl App {
             hint(ui, &lf!("Словники: {}", "Dictionaries: {}", names(&wanted)));
         }
         let r = ui.allocate_exact_size(vec2(ui.available_width().min(260.0), 32.0), Sense::hover()).0;
-        if glass::button(ui, r, "spell-manage", l!("Керувати словниками", "Manage dictionaries"), self.spell.manage, true).clicked() {
+        let resp = glass::button(ui, r, "spell-manage", l!("Керувати словниками", "Manage dictionaries"), self.spell.manage, true);
+        a11y::expander(&resp, self.spell.manage, l!("Керувати словниками", "Manage dictionaries"));
+        if resp.clicked() {
             self.spell.manage = !self.spell.manage;
         }
         if self.spell.manage {
@@ -381,7 +383,8 @@ impl App {
                         }
                         None if ready => {
                             let r = ui.allocate_exact_size(size, Sense::hover()).0;
-                            if glass::button(ui, r, ("spell-del", lang.code), l!("Видалити", "Delete"), false, !self.demo).clicked() {
+                            let resp = glass::button(ui, r, ("spell-del", lang.code), l!("Видалити", "Delete"), false, !self.demo);
+                            if a11y::named(resp, &lf!("Видалити словник: {}", "Delete dictionary: {}", lang.name)).clicked() {
                                 spell::remove(lang.code);
                                 let keep = self.spell.checker.dicts().iter().filter(|d| d.code != lang.code).cloned().collect();
                                 self.spell.checker.set_dicts(keep);
@@ -394,7 +397,8 @@ impl App {
                         }
                         None => {
                             let r = ui.allocate_exact_size(size, Sense::hover()).0;
-                            if glass::button(ui, r, ("spell-get", lang.code), l!("Завантажити", "Download"), false, true).clicked() {
+                            let resp = glass::button(ui, r, ("spell-get", lang.code), l!("Завантажити", "Download"), false, true);
+                            if a11y::named(resp, &lf!("Завантажити словник: {}", "Download dictionary: {}", lang.name)).clicked() {
                                 self.spell_download(lang.code);
                             }
                             if self.spell.failed.contains_key(lang.code) {

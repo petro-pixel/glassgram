@@ -119,14 +119,22 @@ impl App {
                 n => lf!("{status}, винятків: {n}", "{status}, {n} exceptions"),
             };
             p.text(pos2(row.left() + 48.0, row.top() + 36.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.5), ink_dim());
-            if exceptions.is_some_and(|l| !l.is_empty()) {
+            let mut fold = false;
+            if let Some(n) = exceptions.map(Vec::len).filter(|n| *n > 0) {
                 let icon = if open { Icon::ChevronDown } else { Icon::ChevronRight };
-                icons::draw(&p, Rect::from_center_size(pos2(switch_at.x - 42.0, row.center().y), vec2(16.0, 16.0)), icon, ink_dim());
+                let at = Rect::from_center_size(pos2(switch_at.x - 42.0, row.center().y), vec2(16.0, 16.0));
+                icons::draw(&p, at, icon, ink_dim());
+                // The keyboard's Enter flips the switch, so the list unfolds from its own button.
+                let chevron = ui.interact(at.expand(10.0), resp.id.with("exceptions"), Sense::click());
+                a11y::expander(&chevron, open, &lp!(n, ["{n} виняток", "{n} винятки", "{n} винятків"], ["{n} exception", "{n} exceptions"]));
+                fold = chevron.clicked();
             }
             if let Some(s) = state {
                 switch(&p, switch_at, !s.muted());
             }
-            if resp.clicked() {
+            if fold {
+                self.notify.open = if open { None } else { Some(scope) };
+            } else if resp.clicked() {
                 if on_switch {
                     toggle = state.map(|s| (scope, !s.muted()));
                 } else {
@@ -141,7 +149,8 @@ impl App {
                     p.galley(pos2(r.left() + 92.0, r.top() + 5.0), elided(ui, &e.title, 14.0, ink(), w - 150.0), ink());
                     p.text(pos2(r.left() + 92.0, r.top() + 33.0), Align2::LEFT_CENTER, e.state.label(), FontId::proportional(12.0), ink_dim());
                     let b = Rect::from_center_size(pos2(r.right() - 32.0, r.center().y), vec2(36.0, 36.0));
-                    if glass::icon_button(ui, b, ("notify-reset", e.peer), Icon::Close, false, true).on_hover_text(l!("Прибрати виняток", "Remove exception")).clicked() {
+                    let resp = glass::icon_button(ui, b, ("notify-reset", e.peer), Icon::Close, false, true);
+                    if a11y::named(resp, &lf!("Прибрати виняток: {}", "Remove exception: {}", e.title)).on_hover_text(l!("Прибрати виняток", "Remove exception")).clicked() {
                         reset = Some(e.peer);
                     }
                 }

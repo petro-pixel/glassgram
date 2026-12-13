@@ -117,7 +117,8 @@ impl App {
             let builtin = crate::i18n::available().into_iter().filter(|l| !matches!(l, Lang::File(c) if server.contains(&c.as_str())));
             for (k, lang) in builtin.enumerate() {
                 let r = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover()).0;
-                if glass::button(ui, r, ("lang", k), &lang.name(), self.settings.lang == lang, true).clicked() {
+                let resp = glass::button(ui, r, ("lang", k), &lang.name(), self.settings.lang == lang, true);
+                if a11y::picked(resp, self.settings.lang == lang, &lang.name()).clicked() {
                     local = Some(lang);
                 }
             }
@@ -166,6 +167,8 @@ impl App {
 /// A Telegram language: its own name, the English one under it, "beta" and how much is translated.
 fn language_row(ui: &mut Ui, l: &LangInfo, selected: bool, busy: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+    let name = if l.name == l.native { l.native.clone() } else { format!("{}, {}", l.native, l.name) };
+    a11y::radio(&resp, selected, &name);
     let p = ui.painter();
     if selected {
         p.rect_filled(r, 14.0, glass::veil(22));

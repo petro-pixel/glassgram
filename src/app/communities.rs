@@ -84,7 +84,7 @@ impl App {
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
         let editing = self.communities.editor.is_some();
-        if ui.interact(screen, ui.scope_id().with("communities-bg"), Sense::click()).clicked() && !editing {
+        if ui.interact(screen, ui.scope_id().with("communities-bg"), Sense::CLICK).clicked() && !editing {
             self.communities.open = false;
             return;
         }

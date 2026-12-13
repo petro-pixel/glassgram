@@ -121,7 +121,8 @@ impl App {
         glass::glass(ui.painter(), rect, Glass::panel(26.0).with_shadow());
         let inner = rect.shrink(18.0);
         let title = if ed.new { l!("Нова папка", "New folder") } else { l!("Папка", "Folder") };
-        ui.painter().text(inner.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, title, FontId::proportional(18.0), ink());
+        let title_r = ui.painter().text(inner.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, title, FontId::proportional(18.0), ink());
+        a11y::title(ui, title_r, "folder-edit", title);
         let close = Rect::from_min_size(pos2(inner.right() - 32.0, inner.top() - 4.0), vec2(32.0, 32.0));
         let mut done = glass::icon_button(ui, close, "folder-close", Icon::Close, false, true).clicked();
 
@@ -147,6 +148,8 @@ impl App {
             let r = Rect::from_center_size(c, vec2(26.0, 26.0));
             let resp = ui.interact(r, ui.scope_id().with(("tag-color", k)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let on = ed.folder.color.unwrap_or(-1) == k;
+            let n = k + 1;
+            a11y::radio(&resp, on, &if k < 0 { l!("Без тегу", "No tag").to_owned() } else { lf!("Колір тегу {n}", "Tag colour {n}") });
             let p = ui.painter();
             if k < 0 {
                 p.circle_stroke(c, 9.0, egui::Stroke::new(1.5, ink_dim()));
@@ -199,6 +202,12 @@ impl App {
                 let st = state(f, &c.id);
                 let hit = SearchHit { chat: c.title.clone(), kind: c.kind, msg: Msg::placeholder(c.id) };
                 let resp = hit_row(ui, &hit, "", textures.get(&ImgKey::Avatar(c.id)));
+                let rule = match st {
+                    1 => l!("додано", "included"),
+                    2 => l!("виключено", "excluded"),
+                    _ => l!("не в папці", "not in the folder"),
+                };
+                a11y::button(&resp, &format!("{}, {rule}", c.title));
                 let mark = Rect::from_center_size(pos2(resp.rect.right() - 22.0, resp.rect.center().y), vec2(22.0, 22.0));
                 match st {
                     1 => icons::draw(ui.painter(), mark, Icon::Check, Color32::from_rgb(110, 230, 150)),

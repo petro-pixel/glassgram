@@ -98,7 +98,8 @@ impl App {
                     let size = lf!("{} · файлів: {count}", "{} · {count} files", human_size(bytes as usize));
                     p.galley(pos2(row.left() + 46.0, row.top() + 26.0), elided(ui, &size, 12.5, ink_dim(), text_w), ink_dim());
                     let b = Rect::from_min_size(pos2(row.right() - 100.0, row.top() + 8.0), vec2(92.0, 32.0));
-                    if glass::button(ui, b, ("cache-clear", kind as u8), l!("Очистити", "Clear"), false, true).clicked() {
+                    let resp = glass::button(ui, b, ("cache-clear", kind as u8), l!("Очистити", "Clear"), false, true);
+                    if a11y::named(resp, &lf!("Очистити: {}", "Clear: {}", kind_label(kind))).clicked() {
                         cmd = Some(Cmd::ClearCache(vec![kind]));
                     }
                     ui.add_space(4.0);
@@ -125,7 +126,8 @@ impl App {
             for gb in LIMITS {
                 let label = if gb == 0 { l!("Без обмежень", "No limit").to_owned() } else { format!("{gb} GB") };
                 let (r, _) = ui.allocate_exact_size(vec2(if gb == 0 { 130.0 } else { 76.0 }, 30.0), Sense::hover());
-                if glass::button(ui, r, ("cache-limit", gb), &label, self.settings.cache_limit_gb == gb, true).clicked() {
+                let resp = glass::button(ui, r, ("cache-limit", gb), &label, self.settings.cache_limit_gb == gb, true);
+                if a11y::picked(resp, self.settings.cache_limit_gb == gb, &label).clicked() {
                     self.settings.cache_limit_gb = gb;
                 }
             }

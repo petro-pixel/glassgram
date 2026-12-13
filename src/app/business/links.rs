@@ -164,6 +164,7 @@ fn link_row(ui: &mut Ui, link: &ChatLink, open: bool) -> egui::Response {
     let top = if link.title.is_empty() { shown.to_owned() } else { link.title.clone() };
     let n = link.views;
     let views = lp!(n, ["{n} перехід", "{n} переходи", "{n} переходів"], ["{n} click", "{n} clicks"]);
+    a11y::expander(&resp, open, &format!("{top}, {views}"));
     let vg = p.layout_no_wrap(views, FontId::proportional(12.0), ink_dim());
     let vw = vg.size().x;
     p.galley(pos2(r.right() - 12.0 - vw, r.top() + 11.0), vg, ink_dim());

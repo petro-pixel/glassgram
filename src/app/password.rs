@@ -175,7 +175,9 @@ impl App {
                 for (form, label) in [(Form::Password, l!("Змінити пароль", "Change password")), (Form::Email, l!("Пошта для відновлення", "Recovery email")), (Form::Off, l!("Вимкнути пароль", "Turn off password"))] {
                     let w = elided(ui, label, 14.0, ink(), 300.0).size().x + 26.0;
                     let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-                    if glass::button(ui, r, ("pw-form", label), label, t.form == Some(form), true).clicked() {
+                    let resp = glass::button(ui, r, ("pw-form", label), label, t.form == Some(form), true);
+                    a11y::expander(&resp, t.form == Some(form), label);
+                    if resp.clicked() {
                         t.form = if t.form == Some(form) { None } else { Some(form) };
                     }
                 }

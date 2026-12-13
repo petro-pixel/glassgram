@@ -446,7 +446,7 @@ impl PhotoEditor {
         }
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(215));
-        ui.interact(screen, ui.scope_id().with("photo-editor-bg"), Sense::click());
+        ui.interact(screen, ui.scope_id().with("photo-editor-bg"), Sense::CLICK);
         let count = if self.clip.is_some() { 4.0 } else { 3.0 };
         let tabs = Rect::from_center_size(pos2(screen.center().x, screen.top() + 38.0), vec2(count * 112.0 + 8.0, 44.0));
         self.tabs(ui, tabs);
