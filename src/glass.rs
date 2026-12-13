@@ -2,7 +2,7 @@
 //! inner “refraction” on the far edge and a soft shadow over the live background.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use eframe::egui::{
@@ -362,6 +362,7 @@ pub fn background(p: &Painter, rect: Rect, t: f64) {
     let t = if calm() { 0.0 } else { t };
     // The chat sets this frame's wallpaper again while it is laid out.
     crate::blur::set_wallpaper(None);
+    HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if gpu() {
         p.add(crate::blur::background_callback(rect, (t % 100_000.0) as f32, is_light()));
         return;
@@ -396,9 +397,52 @@ pub fn background(p: &Painter, rect: Rect, t: f64) {
     }
 }
 
+/// Frosted glass painted so far this frame, by layer: what lies inside it is not glass of its own.
+static HOSTS: Mutex<Vec<(egui::LayerId, Rect)>> = Mutex::new(Vec::new());
+
 /// Main function: draws a glass surface.
+///
+/// Never glass on glass: a control painted inside a frosted panel on the same layer (sidebar
+/// buttons, folder tabs, the search field, buttons in a bar) becomes a plain fill on that glass.
+/// Surfaces with a shadow float above (popovers, boxes, the selection capsule) and stay glass.
 pub fn glass(p: &Painter, rect: Rect, g: Glass) {
+    let layer = p.layer_id();
+    let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    // Mostly inside is enough: a strip of tabs scrolled past the panel's edge is still on it.
+    let inside = |h: &Rect| h.expand(1.0).contains(rect.center()) && h.intersect(rect).area() >= 0.5 * rect.area();
+    if !g.shadow && hosts.iter().any(|(l, h)| *l == layer && inside(h)) {
+        drop(hosts);
+        p.extend(inset_fill(p.pixels_per_point(), rect, g));
+        return;
+    }
+    if g.blur > 0.0 {
+        hosts.push((layer, rect));
+    }
+    drop(hosts);
     p.extend(glass_shapes(p.pixels_per_point(), rect, g));
+}
+
+/// A control on glass: a flat fill, no lens or rim of its own. Neutral tints become a faint veil
+/// (lighter on dark glass, darker on light), coloured ones keep their colour.
+fn inset_fill(ppp: f32, rect: Rect, g: Glass) -> Vec<Shape> {
+    let r = g.radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let pts = rounded_points(rect, r, ppp);
+    let (tr, tg, tb, ta) = g.tint.to_srgba_unmultiplied().into();
+    let rgb = Color32::from_rgb(tr, tg, tb);
+    let fill = if rgb == Color32::WHITE || rgb == chrome() {
+        // The neutral tints run 16–46 on dark glass and 150–172 on light: about the same veil.
+        veil((ta as f32 * if is_light() { 0.11 } else { 0.75 }) as u8)
+    } else {
+        g.tint
+    };
+    let mut out = Vec::with_capacity(2);
+    if fill.a() > 0 {
+        push(&mut out, Shape::mesh(fan(&pts, rect.center(), ppp, |_| fill)));
+    }
+    if contrast() {
+        push(&mut out, PathShape::closed_line(pts, PathStroke { width: 1.0, color: ColorMode::Solid(rgba(ink(), 90)), kind: StrokeKind::Inside }));
+    }
+    out
 }
 
 /// The shapes of a glass surface, for places that paint without a `Painter` (popup backings).
