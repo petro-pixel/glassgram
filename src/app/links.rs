@@ -1,6 +1,6 @@
 //! Where a click on a link, mention, hashtag or command in a message goes: chats, searches, bot
 //! commands, t.me links the client handles itself (boosts, bot starts, sticker sets, folders,
-//! attachment bots, mini apps, usernames, proxies), and everything else to the browser.
+//! attachment bots, mini apps, usernames, free-message links, proxies), and everything else to the browser.
 
 use super::*;
 
@@ -30,6 +30,12 @@ impl App {
                 Ok(_) => self.opening = Some(confirm::Opening::Proxy(target)),
                 Err(e) => self.toast = Some((e.to_owned(), 0.0, true)),
             },
+            // Before plain usernames: the link carries a token for free messages.
+            _ if crate::backend::free_link(&target).is_some() => {
+                if let Some(link) = crate::backend::free_link(&target) {
+                    self.send(Cmd::Paid(crate::backend::PaidCmd::OpenLink(link)));
+                }
+            }
             _ if boosts::tme_boost(&target).is_some() => {
                 if let Some(name) = boosts::tme_boost(&target) {
                     self.open_boost_link(name);

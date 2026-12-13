@@ -134,6 +134,8 @@ mod stories;
 mod gifts;
 mod stars;
 pub use stars::{StarsDir, StarsTx};
+mod paid;
+pub use paid::{ExportedLink, FreeLink, FreeTarget, PaidCmd, PaidEv, PaidPrice, free_link};
 mod business;
 pub use business::{Away, AwaySchedule, BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Greeting, MyBusiness, QuickMsg, QuickReply, Recipients, Timezone, WEEK, WorkHours};
 mod stickers;
@@ -361,6 +363,8 @@ pub enum Cmd {
     LoadStars { dir: StarsDir, offset: String },
     /// Telegram Business settings, quick replies, chat links and connected bots; answered with `Ev::Business`.
     Business(BusinessCmd),
+    /// Paid messages: who writes to us for free, the free-message link, a group's price; answered with `Ev::Paid`.
+    Paid(PaidCmd),
     SetSensitive(bool),
     /// Two-step verification state (`account.getPassword`); answered with `Ev::Password`.
     LoadPassword,
@@ -921,6 +925,8 @@ pub enum Ev {
     StarsHistory { dir: StarsDir, list: Vec<StarsTx>, next: String, append: bool },
     /// Answers to `Cmd::Business`.
     Business(BusinessEv),
+    /// Answers to `Cmd::Paid`.
+    Paid(PaidEv),
     /// (type, bytes, files) of the local cache.
     CacheUsage(Vec<(CacheKind, u64, usize)>),
     DefaultTtl(i32),
@@ -1461,6 +1467,7 @@ impl Worker {
             cmd @ (Cmd::LoadCacheUsage | Cmd::ClearCache(_) | Cmd::TrimCache(_)) => self.storage_cmd(cmd).await,
             cmd @ Cmd::LoadStars { .. } => self.stars_cmd(cmd).await,
             Cmd::Business(cmd) => self.business_cmd(cmd).await,
+            Cmd::Paid(cmd) => self.paid_cmd(cmd).await,
             cmd @ (Cmd::LoadWebsites | Cmd::LogoutWebsite(_) | Cmd::LogoutAllWebsites) => self.websites_cmd(cmd).await,
             cmd @ (Cmd::LoadLoginSecurity | Cmd::ChangeLoginEmail(_) | Cmd::VerifyLoginEmail(_) | Cmd::DeletePasskey(_)) => self.login_security_cmd(cmd).await,
             cmd @ (Cmd::LoadCalls { .. } | Cmd::DeleteCalls { .. }) => self.calls_cmd(cmd).await,

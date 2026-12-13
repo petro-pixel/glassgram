@@ -23,6 +23,7 @@ mod wallpapers;
 mod langpack;
 mod sendas;
 mod share;
+mod paid;
 mod aitext;
 mod dictation;
 mod bot_previews;
@@ -202,6 +203,7 @@ pub fn data() -> (String, Vec<ChatInfo>, HashMap<PeerId, Vec<Msg>>) {
         let mut msgs = msgs;
         extras(id, peer, &mut msgs);
         calls::add(id, peer, &mut msgs);
+        paid::add(id, peer, &mut msgs);
         history.insert(peer, msgs);
     }
     let (forum, msgs) = forum_chat();
@@ -348,6 +350,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::LoadAdminLog { .. } | Cmd::SetSignatures { .. } | Cmd::SetDiscussionGroup { .. } | Cmd::LoadDiscussionGroups { .. } | Cmd::EditChat { .. } | Cmd::SetChatPhoto { .. } | Cmd::SetChatRights { .. } | Cmd::SetSlowMode { .. } | Cmd::SetChatReactions { .. } | Cmd::SetMembersHidden { .. } | Cmd::SetAntiSpam { .. }) => manage::handle(app, cmd),
         cmd @ Cmd::LoadStars { .. } => stars::handle(app, cmd),
         Cmd::Business(cmd) => business::handle(app, cmd),
+        Cmd::Paid(cmd) => paid::handle(app, cmd),
         cmd @ (Cmd::LoadBoosts(_) | Cmd::ApplyBoost { .. } | Cmd::LoadBoosters { .. } | Cmd::OpenBoostLink(_) | Cmd::TransferOwnership { .. }) => boosts::handle(app, cmd),
         cmd @ (Cmd::LoadStats { .. } | Cmd::LoadStatsGraph { .. } | Cmd::LoadMessageStats { .. }) => stats::handle(app, cmd),
         cmd @ (Cmd::LoadLanguages | Cmd::LoadLangPack { .. }) => langpack::handle(app, cmd),

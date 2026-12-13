@@ -71,6 +71,7 @@ pub(super) fn demo_details(peer: PeerId, kind: Option<ChatKind>) -> ChatDetails 
                 d.reactions = Some(crate::backend::ReactionMode::Some(vec!["👍".into(), "❤".into(), "🔥".into(), "🎉".into()]));
                 d.members_hidden = Some(false);
                 d.antispam = Some(true);
+                d.paid_price = paid::group_price(id);
             }
         }
         Some(ChatKind::Channel) => {

@@ -135,6 +135,7 @@ mod videoplayer;
 mod music;
 mod attachbots;
 mod urlauth;
+mod paid;
 mod userqr;
 mod layout;
 mod motion;
@@ -663,6 +664,8 @@ pub struct App {
     langpacks: langpack::LangPacks,
     stars: stars::Stars,
     business: business::Business,
+    /// Paid messages: who pays us, who writes for free, the free-message link, a group's price.
+    paid: paid::Paid,
     send_as: sendas::SendAs,
     sounds: sounds::Sounds,
     alerts: alerts::Alerts,
@@ -963,6 +966,7 @@ impl App {
             langpacks: langpack::LangPacks::default(),
             stars: stars::Stars::default(),
             business: business::Business::default(),
+            paid: paid::Paid::default(),
             send_as: sendas::SendAs::default(),
             sounds: sounds::Sounds::default(),
             alerts: alerts::Alerts::default(),
@@ -1193,6 +1197,7 @@ impl App {
             Ev::StarsBalance { stars, nanos } => self.on_stars_balance(stars, nanos),
             Ev::StarsHistory { dir, list, next, append } => self.on_stars_history(dir, list, next, append),
             Ev::Business(ev) => self.business_event(ev),
+            Ev::Paid(ev) => self.paid_event(ev),
             Ev::AdminLog { peer, entries, older } => self.on_admin_log(peer, entries, older),
             Ev::Stats { peer, stats } => self.on_stats(peer, stats),
             Ev::StatsGraph { peer, msg, index, graph } => self.on_stats_graph(peer, msg, index, graph),

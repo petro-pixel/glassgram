@@ -119,6 +119,8 @@ enum Do {
     Boost(bool),
     /// The statistics page, with the DC that keeps them.
     Stats(Option<i32>),
+    /// The "Remove fee" box of a person who pays us.
+    RemoveFee,
 }
 
 fn has_members(kind: ChatKind) -> bool {
@@ -437,6 +439,7 @@ impl App {
         match d {
             Do::Close => self.info = None,
             Do::ProfileMusic => self.music_play_profile(peer, 0),
+            Do::RemoveFee => self.open_remove_fee(peer, chat.title.clone()),
             Do::Stats(dc) => self.open_stats(peer, &chat.title, chat.kind == ChatKind::Group, dc),
             Do::Copy(text) => {
                 self.ctx.copy_text(text);
@@ -589,6 +592,9 @@ impl App {
         }
         if chat.kind == ChatKind::User && self.profile_music_row(ui, chat.id) {
             todo.push(Do::ProfileMusic);
+        }
+        if chat.kind == ChatKind::User && self.paid_info_row(ui, chat.id) {
+            todo.push(Do::RemoveFee);
         }
         if d.username.is_empty() && !user && chat.kind != ChatKind::Saved {
             if !d.invite.is_empty() {

@@ -173,6 +173,8 @@ pub struct ChatDetails {
     pub cover: super::ProfileCover,
     /// The cover of a collectible status, which goes over that one while it's worn.
     pub status_cover: Option<super::ProfileCover>,
+    /// The price per message (or a channel's direct messages), when we may change it.
+    pub paid_price: Option<super::PaidPrice>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -525,7 +527,9 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
         PeerKind::Channel => {
             let tl::enums::messages::ChatFull::Full(f) =
                 client.invoke(&tl::functions::channels::GetFullChannel { channel: r.into() }).await.map_err(|e| e.to_string())?;
-            if let tl::enums::ChatFull::ChannelFull(c) = f.full_chat {
+            let full = f.full_chat;
+            if let tl::enums::ChatFull::ChannelFull(c) = &full {
+                let c = c.clone();
                 video = avatar_video(Some(&c.chat_photo));
                 d.about = c.about;
                 d.notify = NotifyState::from_raw(&c.notify_settings);
@@ -547,7 +551,10 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                     _ => None,
                 });
             }
-            if let Some(tl::enums::Chat::Channel(c)) = f.chats.into_iter().find(|c| c.id() == r.id.bare_id_unchecked()) {
+            if let Some(tl::enums::Chat::Channel(c)) = f.chats.iter().find(|c| c.id() == r.id.bare_id_unchecked()).cloned() {
+                if let tl::enums::ChatFull::ChannelFull(full) = &full {
+                    d.paid_price = super::paid::price_of(full, &c, &f.chats);
+                }
                 d.cover = super::namecolor::cover_of(c.profile_color.as_ref());
                 d.status_cover = c.emoji_status.as_ref().and_then(|s| super::namecolor::status_look(s).cover);
                 d.creator = c.creator;
