@@ -859,6 +859,7 @@ pub enum Ev {
     /// Search answer; `kind` and `from` limit in-chat search to one type of message and one member.
     SearchResults { peer: Option<PeerId>, query: String, kind: Option<SharedKind>, from: Option<PeerId>, hits: Vec<SearchHit> },
     Topics { peer: PeerId, topics: Vec<Topic> },
+    /// A topic renamed, closed or hidden elsewhere (`updateEditForumTopic`); `None` fields stay as they are.
     TopicEdited { peer: PeerId, id: i32, title: Option<String>, closed: Option<bool>, hidden: Option<bool> },
     /// A page of topic history: merged into the chat history (`older` means earlier messages).
     TopicHistory { peer: PeerId, topic: i32, msgs: Vec<Msg>, older: bool },

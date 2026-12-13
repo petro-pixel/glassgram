@@ -147,6 +147,7 @@ impl App {
             Ev::Topics { peer, topics } => {
                 self.forum.topics.insert(peer, topics);
             }
+            Ev::TopicEdited { peer, id, title, closed, hidden } => self.on_topic_edited(peer, id, title, closed, hidden),
             Ev::TopicHistory { peer, topic, msgs, older } => {
                 if older {
                     self.loading_older = false;
@@ -174,6 +175,35 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl App {
+    fn on_topic_edited(&mut self, peer: PeerId, id: i32, title: Option<String>, closed: Option<bool>, hidden: Option<bool>) {
+        // A forum never opened here: its list comes fresh when it is.
+        let Some(topics) = self.forum.topics.get_mut(&peer) else { return };
+        let Some(i) = topics.iter().position(|t| t.id == id) else {
+            // Shown again, or one we never had: only the server knows its last message.
+            if hidden != Some(true) {
+                self.send(Cmd::LoadTopics(peer));
+            }
+            return;
+        };
+        // Only General can be hidden, and its row stays, as in the loaded list.
+        if hidden == Some(true) && id != GENERAL_TOPIC {
+            topics.remove(i);
+            if self.selected == Some(peer) && self.forum.open == Some(id) {
+                self.forum.open = None;
+            }
+            return;
+        }
+        let t = &mut topics[i];
+        if let Some(title) = title {
+            t.title = title;
+        }
+        if let Some(closed) = closed {
+            t.closed = closed;
         }
     }
 }

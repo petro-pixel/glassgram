@@ -1052,7 +1052,7 @@ impl App {
             ev @ (Ev::Music { .. } | Ev::SavedMusic { .. }) => self.music_event(ev),
             Ev::MediaStream { peer, id, url } => self.on_media_stream(peer, id, url),
             ev @ Ev::Comments { .. } => self.comments_event(ev),
-            ev @ (Ev::Topics { .. } | Ev::TopicHistory { .. }) => self.forum_event(ev),
+            ev @ (Ev::Topics { .. } | Ev::TopicHistory { .. } | Ev::TopicEdited { .. }) => self.forum_event(ev),
             ev @ (Ev::NeedPhone | Ev::NeedCode(..) | Ev::NeedPassword(..) | Ev::Qr(..) | Ev::LoggedIn(..) | Ev::LoggedOut) => self.login_event(ev),
             Ev::ReportStep { peer, ids, step } => self.on_report_step(peer, ids, step),
             Ev::Downloaded(path) => {

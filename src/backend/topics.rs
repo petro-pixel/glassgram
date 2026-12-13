@@ -129,3 +129,14 @@ impl Worker {
         }
     }
 }
+
+/// `updateEditForumTopic` (layer 233): a topic changed by someone else, applied without reloading.
+pub(super) fn update_event(u: &tl::types::UpdateEditForumTopic) -> Ev {
+    Ev::TopicEdited {
+        peer: PeerId::from(&u.peer),
+        id: u.topic_id,
+        title: u.title.clone(),
+        closed: u.closed.clone().map(Into::into),
+        hidden: u.hidden.clone().map(Into::into),
+    }
+}
