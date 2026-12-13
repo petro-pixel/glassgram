@@ -27,6 +27,8 @@ pub(super) enum Tab {
     Gifts,
     /// Stories kept in the profile (people and channels).
     Stories,
+    /// A bot's preview screenshots and clips.
+    Previews,
 }
 
 /// Destructive action waiting for confirmation.
@@ -66,6 +68,8 @@ pub(super) struct InfoPanel {
     similar: Option<(Vec<ChatInfo>, i32)>,
     /// Gifts and how many there are in all; `None` until loaded.
     gifts: Option<(Vec<crate::backend::Gift>, i32)>,
+    /// A bot's preview media; empty: no tab.
+    pub(super) previews: Vec<crate::backend::BotPreview>,
     pub(super) notify_open: bool,
     /// The sound list under the notification menu is unfolded.
     sound_open: bool,
@@ -162,6 +166,7 @@ impl App {
             shared: HashMap::new(),
             similar: None,
             gifts: None,
+            previews: Vec::new(),
             notify_open: false,
             sound_open: false,
             ttl_open: false,
@@ -176,6 +181,9 @@ impl App {
         }
         if kind == ChatKind::User {
             self.send(Cmd::LoadSavedMusic(peer));
+        }
+        if kind == ChatKind::Bot {
+            self.send(Cmd::LoadBotPreviews(peer));
         }
         if matches!(kind, ChatKind::User | ChatKind::Channel) {
             self.open_profile_stories(peer);
@@ -218,7 +226,7 @@ impl App {
                     self.send(Cmd::LoadShared { peer, kind, before: None });
                 }
             }
-            Tab::Similar | Tab::Gifts | Tab::Stories => {}
+            Tab::Similar | Tab::Gifts | Tab::Stories | Tab::Previews => {}
         }
     }
 
@@ -382,6 +390,7 @@ impl App {
                     }
                 }
                 Tab::Stories => self.story_grid(ui, info.peer, &chat.title, chat.kind, false),
+                Tab::Previews => self.bot_preview_grid(ui, &info.previews),
                 Tab::Similar => {
                     let (chats, total) = info.similar.as_ref().map_or((&[][..], 0), |(c, t)| (&c[..], *t));
                     if let Some(c) = self.similar_list(ui, chats, total) {
@@ -898,6 +907,10 @@ fn info_tabs(ui: &mut Ui, chat: &ChatInfo, info: &InfoPanel, stories: Option<i32
             if chip(ui, &label, info.tab == Tab::Members).clicked() {
                 todo.push(Do::Tab(Tab::Members));
             }
+        }
+        // A bot's preview leads its profile, as in Telegram Desktop.
+        if !info.previews.is_empty() && chip(ui, l!("Прев'ю", "Preview"), info.tab == Tab::Previews).clicked() {
+            todo.push(Do::Tab(Tab::Previews));
         }
         // Stories come first, as in Telegram Desktop's profile.
         if let Some(n) = stories

@@ -120,6 +120,8 @@ mod takeout;
 pub use takeout::{TakeoutEv, TakeoutOptions, TakeoutProgress};
 mod botstart;
 mod similar;
+mod bot_previews;
+pub use bot_previews::BotPreview;
 mod sendas;
 pub use sendas::SendAsPeer;
 mod searchtabs;
@@ -547,6 +549,8 @@ pub enum Cmd {
     SetEmojiStatus { id: Option<i64>, until: Option<i32> },
     /// Channels similar to this one, for its profile.
     LoadSimilarChannels(PeerId),
+    /// A bot's preview screenshots and clips, for its profile.
+    LoadBotPreviews(PeerId),
     /// The chat's music files for the player queue (`messages.search` with the music filter).
     LoadMusic(PeerId),
     /// The music a user saved to their profile.
@@ -775,7 +779,7 @@ pub enum ImgKey {
     Emoji(i64),
     /// A wallpaper's gallery thumbnail (by document id).
     Wall(i64),
-    /// An Instant View picture or video cover (by photo or document id).
+    /// An Instant View or bot preview picture, or a video cover (by photo or document id).
     Page(i64),
 }
 
@@ -1007,6 +1011,8 @@ pub enum Ev {
     Gifts { peer: PeerId, gifts: Vec<Gift>, total: i32 },
     /// Recommended channels for a channel's profile; `total` counts those shown only with Premium.
     SimilarChannels { peer: PeerId, chats: Vec<ChatInfo>, total: i32 },
+    /// A bot's preview media; empty when it has none.
+    BotPreviews { peer: PeerId, previews: Vec<BotPreview> },
     /// A chat's music files, oldest first.
     Music { peer: PeerId, msgs: Vec<Msg> },
     /// A user's profile music in their order, and how many tracks there are in all.
@@ -1497,6 +1503,7 @@ impl Worker {
             Cmd::LoadEffects => self.effects_cmd().await,
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,
+            cmd @ Cmd::LoadBotPreviews(_) => self.bot_previews_cmd(cmd).await,
             cmd @ (Cmd::LoadMusic(_) | Cmd::LoadSavedMusic(_) | Cmd::LoadSavedTrack { .. }) => self.music_cmd(cmd).await,
             cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => self.send_as_cmd(cmd).await,
             cmd @ (Cmd::OpenBotStart { .. } | Cmd::StartBot { .. }) => self.bot_start_cmd(cmd).await,

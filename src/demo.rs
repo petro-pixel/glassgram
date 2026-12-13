@@ -25,6 +25,7 @@ mod sendas;
 mod share;
 mod aitext;
 mod dictation;
+mod bot_previews;
 mod aicompose;
 mod factcheck;
 mod instant_view;
@@ -282,6 +283,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::LoadSessions { .. } | Cmd::TerminateSession { .. } | Cmd::TerminateOtherSessions { .. } | Cmd::LoadPrivacy { .. } | Cmd::SetPrivacy { .. } | Cmd::LoadNotifyExceptions { .. } | Cmd::SetNotifyDefault { .. } | Cmd::ResetNotify { .. } | Cmd::SetProxy { .. } | Cmd::CheckProxy { .. } | Cmd::LoadRingtones { .. } | Cmd::UploadRingtone { .. } | Cmd::DeleteRingtone { .. } | Cmd::LoadReactionNotify { .. } | Cmd::SetReactionNotify { .. } | Cmd::LoadProfile { .. } | Cmd::SaveProfile { .. } | Cmd::CheckUsername { .. } | Cmd::SetUsername { .. } | Cmd::SetProfilePhoto { .. } | Cmd::LoadGlobalPrivacy { .. } | Cmd::SetGlobalPrivacy { .. } | Cmd::LoadCacheUsage { .. } | Cmd::ClearCache { .. } | Cmd::TrimCache { .. } | Cmd::LoadCountries { .. } | Cmd::SendChangePhoneCode { .. } | Cmd::ChangePhone { .. } | Cmd::DeleteAccount { .. } | Cmd::LoadAccountTtl { .. } | Cmd::SetAccountTtl { .. } | Cmd::LoadDefaultTtl { .. } | Cmd::SetDefaultTtl { .. } | Cmd::SetHistoryTtl { .. } | Cmd::LoadWebsites { .. } | Cmd::LogoutWebsite { .. } | Cmd::LogoutAllWebsites { .. } | Cmd::LoadContentSettings { .. } | Cmd::SetSensitive { .. } | Cmd::SetBirthday { .. } | Cmd::ToggleUsername { .. } | Cmd::ReorderUsernames { .. }) => settings::handle(app, cmd),
         Cmd::Transcribe { peer, id } => aitext::transcribe(app, peer, id),
         Cmd::Dictate(path) => dictation::dictate(app, &path),
+        Cmd::LoadBotPreviews(peer) => bot_previews::load(app, peer),
         Cmd::Summarize { peer, id } => aitext::summarize(app, peer, id),
         Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
         Cmd::LoadAiTones => aicompose::tones(app),
