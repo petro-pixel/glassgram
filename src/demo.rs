@@ -17,6 +17,7 @@ mod stars;
 mod custom_emoji;
 mod namecolor;
 mod emoji17;
+mod emoji_sets;
 mod effects;
 mod music;
 mod wallpapers;
@@ -300,6 +301,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::LoadStories { .. } | Cmd::LoadStoryTargets { .. } | Cmd::CanPostStory { .. } | Cmd::PostStory { .. } | Cmd::LoadPeerStories { .. } | Cmd::LoadStoryVideo { .. } | Cmd::ReadStories { .. } | Cmd::ReactStory { .. } | Cmd::StoryStealth { .. } | Cmd::LoadProfileStories { .. } | Cmd::LoadStoryAlbums { .. } | Cmd::LoadStoryViewers { .. } | Cmd::ReplyStory { .. }) => stories::handle(app, cmd),
         cmd @ (Cmd::LoadSavedDialogs { .. } | Cmd::LoadSavedTags { .. } | Cmd::RenameSavedTag { .. } | Cmd::LoadSavedTagged { .. } | Cmd::LoadSavedHistory { .. }) => saved::handle(app, cmd),
         Cmd::LoadCustomEmoji(ids) => custom_emoji::load(app, ids),
+        cmd @ (Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_)) => emoji_sets::handle(app, cmd),
         Cmd::LoadEffects => effects::load(app),
         cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => namecolor::handle(app, cmd),
         Cmd::LoadEmojiKeywords(lang) => {

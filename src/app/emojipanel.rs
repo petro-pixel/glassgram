@@ -8,67 +8,143 @@ const CELL: f32 = 40.0;
 
 #[derive(Default)]
 pub(super) struct EmojiPanel {
-    /// The skin tone picked for each emoji that has them, as Telegram Desktop remembers it.
-    tones: HashMap<&'static str, char>,
     /// The emoji whose tone row is open, and the cell it opened from.
-    picker: Option<(&'static str, Rect)>,
+    picker: Option<(String, Rect)>,
+    /// The search field above the grid.
+    pub(super) query: String,
+    /// The custom emoji set shown instead of the standard emoji.
+    pub(super) set: Option<i64>,
 }
 
+/// One cell: the emoji and whether it comes in skin tones.
+type Cell<'a> = (&'a str, bool);
+
 impl App {
-    /// Emoji grid by category; a click adds the emoji to the input field, a right click (or a
-    /// long press) on one with skin tones opens their row.
+    /// The skin tone of an emoji: its own pick, else the default one.
+    pub(super) fn tone_of(&self, emoji: &str) -> Option<char> {
+        let s = &self.settings;
+        let t = s.emoji_tones.iter().find(|(e, _)| e == emoji).map_or(s.emoji_tone, |(_, t)| *t);
+        usize::from(t).checked_sub(1).and_then(|i| emoji::TONES.get(i).copied())
+    }
+
+    /// Keeps a tone picked for one emoji; the default one needs no entry.
+    fn remember_tone(&mut self, base: &str, tone: Option<char>) {
+        let t = tone.and_then(|c| emoji::TONES.iter().position(|x| *x == c)).map_or(0, |i| i as u8 + 1);
+        let s = &mut self.settings;
+        s.emoji_tones.retain(|(e, _)| e != base);
+        if t != s.emoji_tone {
+            s.emoji_tones.push((base.to_owned(), t));
+        }
+        s.save();
+    }
+
+    /// Puts a picked emoji first among the recent ones.
+    fn remember_emoji(&mut self, e: &str) {
+        let s = &mut self.settings;
+        s.recent_emoji.retain(|x| x != e);
+        s.recent_emoji.insert(0, e.to_owned());
+        s.recent_emoji.truncate(settings::RECENT_EMOJI);
+        s.save();
+    }
+
+    /// Emoji panel: a search field, the custom emoji sets and the grid. A click adds the emoji to
+    /// the input field, a right click (or a long press) on one with skin tones opens their row.
     pub(super) fn emoji_grid(&mut self, ui: &mut Ui, rect: Rect) {
+        self.request_emoji_sets();
+        let field = Rect::from_min_size(rect.min, vec2(rect.width(), 34.0));
+        glass::search_field(ui, field, &mut self.emoji_panel.query, l!("Пошук емодзі", "Search emoji"));
+        let mut top = field.bottom() + 6.0;
+        let query = self.emoji_panel.query.trim().to_lowercase();
+        if query.is_empty() && !self.emoji_sets.sets.is_empty() {
+            let strip = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), 34.0));
+            self.emoji_set_strip(ui, strip);
+            top = strip.bottom() + 6.0;
+        }
+        let body = Rect::from_min_max(pos2(rect.left(), top), rect.max);
         let mut picked = None;
-        let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
-        child.set_clip_rect(rect);
-        egui::ScrollArea::vertical().id_salt("emoji-grid").auto_shrink(false).show(&mut child, |ui| {
-            let cols = ((rect.width() / CELL).floor() as usize).max(1);
-            let cell = rect.width() / cols as f32 - 1.0;
-            for cat in emoji::categories() {
-                ui.label(egui::RichText::new((cat.title)()).size(12.5).color(ink_dim()));
-                for row in cat.items.chunks(cols) {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 1.0;
-                        for item in row {
-                            let (r, resp) = ui.allocate_exact_size(vec2(cell, cell), Sense::click());
-                            // Only cells on screen are drawn: each colour glyph is rendered once, on first sight.
-                            if !ui.is_rect_visible(r) {
-                                continue;
-                            }
-                            if resp.hovered() {
-                                ui.painter().rect_filled(r, 10.0, glass::veil(22));
-                            }
-                            let tone = self.emoji_panel.tones.get(item.emoji).copied();
-                            let shown = emoji::with_tone(item.emoji, tone);
-                            ui.painter().text(r.center(), Align2::CENTER_CENTER, &shown, FontId::proportional(cell * 0.62), ink());
-                            if item.toned && (resp.secondary_clicked() || resp.long_touched()) {
-                                self.emoji_panel.picker = Some((item.emoji, r));
-                            } else if resp.clicked() {
-                                picked = Some(shown);
-                            }
-                        }
-                    });
-                }
-                ui.add_space(6.0);
-            }
-        });
+        match self.emoji_panel.set.filter(|_| query.is_empty()) {
+            Some(id) => picked = self.custom_emoji_grid(ui, body, id),
+            None => self.standard_emoji_grid(ui, body, &query, &mut picked),
+        }
         if let Some(e) = self.tone_picker(ui) {
             picked = Some(e);
         }
         if let Some(e) = picked {
+            // A custom emoji is not a recent one: those are the standard emoji.
+            if !e.starts_with("![") {
+                self.remember_emoji(&e);
+            }
             self.draft.push_str(&e);
             self.draft_edited_at = ui.input(|i| i.time);
         }
     }
 
+    fn standard_emoji_grid(&mut self, ui: &mut Ui, rect: Rect, query: &str, picked: &mut Option<String>) {
+        let found: Vec<String> = if query.is_empty() { Vec::new() } else { self.emoji_search(query).into_iter().map(|(e, _)| emoji::with_tone(&e, self.tone_of(&e))).collect() };
+        let recent = if query.is_empty() { self.settings.recent_emoji.clone() } else { Vec::new() };
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
+        child.set_clip_rect(rect);
+        egui::ScrollArea::vertical().id_salt("emoji-grid").auto_shrink(false).show(&mut child, |ui| {
+            let cols = ((rect.width() / CELL).floor() as usize).max(1);
+            let cell = rect.width() / cols as f32 - 1.0;
+            if !query.is_empty() {
+                if found.is_empty() {
+                    ui.add_space(20.0);
+                    ui.vertical_centered(|ui| ui.label(egui::RichText::new(l!("Нічого не знайдено", "Nothing found")).size(14.0).color(ink_dim())));
+                }
+                let list: Vec<Cell> = found.iter().map(|e| (e.as_str(), false)).collect();
+                self.emoji_cells(ui, &list, cols, cell, picked);
+                return;
+            }
+            if !recent.is_empty() {
+                ui.label(egui::RichText::new(l!("Нещодавні", "Recent")).size(12.5).color(ink_dim()));
+                let list: Vec<Cell> = recent.iter().map(|e| (e.as_str(), false)).collect();
+                self.emoji_cells(ui, &list, cols, cell, picked);
+                ui.add_space(6.0);
+            }
+            for cat in emoji::categories() {
+                ui.label(egui::RichText::new((cat.title)()).size(12.5).color(ink_dim()));
+                let list: Vec<Cell> = cat.items.iter().map(|i| (i.emoji, i.toned)).collect();
+                self.emoji_cells(ui, &list, cols, cell, picked);
+                ui.add_space(6.0);
+            }
+        });
+    }
+
+    /// Rows of cells; only those on screen are drawn, each colour glyph is rendered once, on first sight.
+    fn emoji_cells(&mut self, ui: &mut Ui, list: &[Cell], cols: usize, cell: f32, picked: &mut Option<String>) {
+        for row in list.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                for (base, toned) in row {
+                    let (r, resp) = ui.allocate_exact_size(vec2(cell, cell), Sense::click());
+                    if !ui.is_rect_visible(r) {
+                        continue;
+                    }
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 10.0, glass::veil(22));
+                    }
+                    let shown = if *toned { emoji::with_tone(base, self.tone_of(base)) } else { (*base).to_owned() };
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, &shown, FontId::proportional(cell * 0.62), ink());
+                    if *toned && (resp.secondary_clicked() || resp.long_touched()) {
+                        self.emoji_panel.picker = Some(((*base).to_owned(), r));
+                    } else if resp.clicked() {
+                        *picked = Some(shown);
+                    }
+                }
+            });
+        }
+    }
+
     /// The row of the emoji without a tone and in the five tones, above its cell.
     fn tone_picker(&mut self, ui: &mut Ui) -> Option<String> {
-        let (base, at) = self.emoji_panel.picker?;
+        let (base, at) = self.emoji_panel.picker.clone()?;
         let side = 40.0;
         let size = vec2(side * 6.0 + 12.0, side + 12.0);
         let screen = ui.ctx().content_rect();
         let x = (at.center().x - size.x / 2.0).clamp(screen.left() + 8.0, screen.right() - size.x - 8.0);
         let pos = pos2(x, at.top() - size.y - 4.0);
+        let current = self.tone_of(&base);
         let mut chosen = None;
         let area = egui::Area::new(egui::Id::unique("emoji-tones")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
             let (frame, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -77,10 +153,10 @@ impl App {
             for (i, tone) in std::iter::once(None).chain(emoji::TONES.map(Some)).enumerate() {
                 let r = Rect::from_min_size(frame.min + vec2(6.0 + side * i as f32, 6.0), vec2(side, side));
                 let resp = ui.interact(r, ui.scope_id().with(("tone", i)), Sense::click());
-                if resp.hovered() || self.emoji_panel.tones.get(base).copied() == tone {
+                if resp.hovered() || current == tone {
                     ui.painter().rect_filled(r, side / 2.0, glass::veil(if resp.hovered() { 30 } else { 18 }));
                 }
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, emoji::with_tone(base, tone), FontId::proportional(25.0), ink());
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, emoji::with_tone(&base, tone), FontId::proportional(25.0), ink());
                 if resp.clicked() {
                     chosen = Some(tone);
                 }
@@ -88,18 +164,105 @@ impl App {
         });
         let away = ui.input(|i| i.pointer.any_pressed() || i.key_pressed(egui::Key::Escape)) && !area.response.contains_pointer();
         if let Some(tone) = chosen {
-            match tone {
-                Some(t) => self.emoji_panel.tones.insert(base, t),
-                None => self.emoji_panel.tones.remove(base),
-            };
+            self.remember_tone(&base, tone);
             self.emoji_panel.picker = None;
-            return Some(emoji::with_tone(base, tone));
+            return Some(emoji::with_tone(&base, tone));
         }
         // The press that opened the row is the right click itself, so only a later one closes it.
         if away && !ui.input(|i| i.pointer.secondary_pressed()) {
             self.emoji_panel.picker = None;
         }
         None
+    }
+
+    /// The tabs of the custom emoji sets: the standard emoji first, then one cell per set.
+    fn emoji_set_strip(&mut self, ui: &mut Ui, strip: Rect) {
+        let mut chosen = None;
+        let current = self.emoji_panel.set;
+        let mut child = ui.new_child(UiBuilder::new().max_rect(strip));
+        child.set_clip_rect(strip);
+        egui::ScrollArea::horizontal().id_salt("emoji-set-strip").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(&mut child, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let cell = |ui: &mut Ui, active: bool| {
+                    let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+                    if active {
+                        glass::glass(ui.painter(), r, Glass::tinted(11.0, ACCENT, 120));
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(r, 11.0, glass::veil(18));
+                    }
+                    (r, resp)
+                };
+                let (r, resp) = cell(ui, current.is_none());
+                icons::draw(ui.painter(), Rect::from_center_size(r.center(), vec2(20.0, 20.0)), Icon::Smile, ink());
+                if resp.on_hover_text(l!("Емодзі", "Emoji")).clicked() {
+                    chosen = Some(None);
+                }
+                for set in &self.emoji_sets.sets {
+                    let (r, resp) = cell(ui, current == Some(set.id));
+                    match set.stickers.first() {
+                        Some((id, _)) => custom_emoji::paint_chip(ui.painter(), *id, Rect::from_center_size(r.center(), vec2(22.0, 22.0))),
+                        None => {
+                            ui.painter().text(r.center(), Align2::CENTER_CENTER, glass::initials(&set.title), FontId::proportional(13.0), ink());
+                        }
+                    }
+                    if resp.on_hover_text(&set.title).clicked() {
+                        chosen = Some(Some(set.id));
+                    }
+                }
+            });
+        });
+        if let Some(set) = chosen {
+            self.emoji_panel.set = set;
+        }
+    }
+
+    /// One custom emoji set; a click adds the emoji to the field (Premium) as `![😀](tg://emoji?id=…)`.
+    fn custom_emoji_grid(&mut self, ui: &mut Ui, rect: Rect, set_id: i64) -> Option<String> {
+        let Some(set) = self.emoji_sets.sets.iter().find(|s| s.id == set_id) else {
+            self.emoji_panel.set = None;
+            return None;
+        };
+        let (title, items) = (set.title.clone(), set.stickers.clone());
+        self.load_emoji_set(set_id);
+        let mut picked = None;
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
+        child.set_clip_rect(rect);
+        egui::ScrollArea::vertical().id_salt(("custom-emoji-grid", set_id)).auto_shrink(false).show(&mut child, |ui| {
+            ui.label(egui::RichText::new(&title).size(12.5).color(ink_dim()));
+            if items.is_empty() {
+                ui.add_space(20.0);
+                ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(ink_dim())));
+                return;
+            }
+            let cols = ((rect.width() / CELL).floor() as usize).max(1);
+            let cell = rect.width() / cols as f32 - 1.0;
+            for row in items.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    for (id, fallback) in row {
+                        let (r, resp) = ui.allocate_exact_size(vec2(cell, cell), Sense::click());
+                        if !ui.is_rect_visible(r) {
+                            continue;
+                        }
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, 10.0, glass::veil(22));
+                        }
+                        custom_emoji::paint_chip(ui.painter(), *id, r.shrink(cell * 0.14));
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            picked = Some((*id, fallback.clone()));
+                        }
+                    }
+                });
+            }
+        });
+        let (id, fallback) = picked?;
+        if !self.profile.premium {
+            // Telegram Desktop offers Premium at this point; sending needs it on the server too.
+            self.toast = Some((l!("Власні емодзі доступні з Telegram Premium", "Custom emoji need Telegram Premium").into(), 0.0, true));
+            return None;
+        }
+        Some(format!("![{fallback}](tg://emoji?id={id})"))
     }
 }
 

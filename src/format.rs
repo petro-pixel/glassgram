@@ -164,9 +164,30 @@ fn entity(style: Style, offset: i32, length: i32, url: Option<String>) -> tl::en
     }
 }
 
+/// Prefix of the address that makes `![😀](tg://emoji?id=…)` a custom emoji in the input field.
+const EMOJI_LINK: &str = "](tg://emoji?id=";
+
+/// A custom emoji written in the field: (fallback emoji, document id, bytes the whole markup takes).
+fn custom_emoji_markup(rest: &str) -> Option<(&str, i64, usize)> {
+    let after = rest.strip_prefix("![")?;
+    let close = after.find(EMOJI_LINK).filter(|&c| c > 0 && c <= 32)?;
+    let fallback = &after[..close];
+    let tail = &after[close + EMOJI_LINK.len()..];
+    let digits = tail.find(')')?;
+    let id = tail[..digits].parse::<i64>().ok().filter(|_| !fallback.contains(['[', ']', '\n']))?;
+    Some((fallback, id, 2 + close + EMOJI_LINK.len() + digits + 1))
+}
+
 fn parse_into(input: &str, out: &mut String, ents: &mut Vec<tl::enums::MessageEntity>) {
     let mut rest = input;
     'outer: while !rest.is_empty() {
+        if let Some((fallback, id, len)) = custom_emoji_markup(rest) {
+            let offset = utf16_len(out);
+            out.push_str(fallback);
+            ents.push(entity(Style::CustomEmoji, offset, utf16_len(fallback), Some(id.to_string())));
+            rest = &rest[len..];
+            continue;
+        }
         // [label](url)
         // The label runs to the first `]`, and `(` must follow right after it: otherwise «[тег] … [x](url)»
         // would swallow all the text between the brackets.
@@ -228,7 +249,7 @@ pub fn to_markup(text: &str, spans: &[Span]) -> String {
         },
         Style::Underline => Some(("<u>", "</u>".to_owned())),
         Style::Quote => Some(("<q>", "</q>".to_owned())),
-        Style::CustomEmoji => None,
+        Style::CustomEmoji => s.emoji_id().map(|id| ("![", format!("{EMOJI_LINK}{id})"))),
     };
     let mut inserts: Vec<(usize, bool, String)> = Vec::new();
     for s in spans {
@@ -320,6 +341,14 @@ fn scan_markup(input: &str, base: usize, spans: &mut Vec<Span>, marks: &mut Vec<
     let mut i = 0;
     'outer: while i < input.len() {
         let rest = &input[i..];
+        if let Some((fallback, _, len)) = custom_emoji_markup(rest) {
+            // Only the frame around the emoji fades.
+            let at = base + i;
+            marks.push((at, at + 2));
+            marks.push((at + 2 + fallback.len(), at + len));
+            i += len;
+            continue;
+        }
         if let Some(after) = rest.strip_prefix('[')
             && let Some(close) = after.find(']')
             && after[close + 1..].starts_with('(')
@@ -555,8 +584,14 @@ mod tests {
         let spans = from_entities(text, &ents, 0);
         assert_eq!(&text[spans[0].start..spans[0].end], "🦀");
         assert_eq!(spans.iter().map(|s| s.emoji_id()).collect::<Vec<_>>(), vec![Some(77), Some(78)]);
-        // Editing keeps the fallback emoji as plain text.
-        assert_eq!(to_markup(text, &spans), text);
+        // Editing writes them as `![🦀](tg://emoji?id=77)`, and sending turns that back into entities.
+        let markup = to_markup(text, &spans);
+        assert_eq!(markup, "так ![🦀](tg://emoji?id=77) і ![🔥](tg://emoji?id=78)");
+        let (plain, back) = parse(&markup);
+        assert_eq!(plain, text);
+        assert_eq!(back, ents);
+        // Not an emoji: no id, or a long label.
+        assert!(!parse("![x](tg://emoji?id=ab)").1.iter().any(|e| matches!(e, tl::enums::MessageEntity::CustomEmoji(_))));
     }
 
     #[test]

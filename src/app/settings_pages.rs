@@ -585,6 +585,12 @@ impl App {
             section_title(ui, l!("Стікери та емодзі", "Stickers and emoji"));
             ui.checkbox(&mut s.suggest_stickers, l!("Пропонувати стікери за емодзі", "Suggest stickers by emoji"));
             ui.checkbox(&mut s.loop_stickers, l!("Повторювати анімовані стікери", "Loop animated stickers"));
+            ui.checkbox(&mut s.large_emoji, l!("Великі емодзі", "Large emoji"));
+            hint(ui, l!("Повідомлення з одного-трьох емодзі показуються великими, без бульбашки.", "Messages of one to three emoji are shown large, without a bubble."));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(l!("Колір шкіри емодзі за замовчуванням", "Default emoji skin tone")).size(13.0).color(ink_dim()));
+            let tones = [(0u8, "👋"), (1, "👋🏻"), (2, "👋🏼"), (3, "👋🏽"), (4, "👋🏾"), (5, "👋🏿")];
+            choice(ui, "emoji-tone", &mut s.emoji_tone, &tones, 52.0);
         });
     }
 

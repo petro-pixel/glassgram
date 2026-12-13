@@ -174,7 +174,7 @@ impl Worker {
     }
 
     /// A whole set with its stickers, remembered for sending and for the Add / Remove button.
-    async fn full_set(&mut self, client: &Client, input: tl::enums::InputStickerSet) -> Result<StickerSetInfo, String> {
+    pub(super) async fn full_set(&mut self, client: &Client, input: tl::enums::InputStickerSet) -> Result<StickerSetInfo, String> {
         let not_found = || l!("Набір стікерів не знайдено", "Sticker set not found").to_owned();
         let res = client.invoke(&tl::functions::messages::GetStickerSet { stickerset: input, hash: 0 }).await.map_err(|e| match &e {
             grammers_client::InvocationError::Rpc(r) if r.name == "STICKERSET_INVALID" => not_found(),

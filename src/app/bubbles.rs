@@ -22,14 +22,7 @@ pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, action
     // Protected content: no copying, saving or forwarding, as in Telegram.
     let protected = m.noforwards || chat.is_some_and(|c| c.noforwards);
     ui.set_min_width(170.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for e in emoji::QUICK_REACTIONS.iter().take(6) {
-            if ui.add(egui::Button::new(egui::RichText::new(*e).size(18.0)).frame(false)).clicked() {
-                *action = Some(Action::React(m.id, (*e).to_owned()));
-            }
-        }
-    });
+    emoji_sets::reaction_picker(ui, m.id, action);
     ui.separator();
     if glass::menu_button(ui, Icon::Reply, l!("Відповісти", "Reply")).clicked() {
         *action = Some(Action::Reply(m.id));
@@ -517,13 +510,7 @@ pub(super) fn album_bubble(ui: &mut Ui, msgs: &[&Msg], texs: &[Option<&TextureHa
     }
     resp.context_menu(|ui| {
         ui.set_min_width(170.0);
-        ui.horizontal(|ui| {
-            for e in emoji::QUICK_REACTIONS.iter().take(6) {
-                if ui.add(egui::Button::new(egui::RichText::new(*e).size(18.0)).frame(false)).clicked() {
-                    action = Some(Action::React(main.id, (*e).to_owned()));
-                }
-            }
-        });
+        emoji_sets::reaction_picker(ui, main.id, &mut action);
         ui.separator();
         if glass::menu_button(ui, Icon::Reply, l!("Відповісти", "Reply")).clicked() {
             action = Some(Action::Reply(main.id));
@@ -599,7 +586,7 @@ pub(super) fn bubble(
     if let Some((emoji, value)) = &m.dice {
         return dice::dice_bubble(ui, m, emoji, *value, look);
     }
-    if let Some(n) = emojipanel::big_emoji(m) {
+    if let Some(n) = emojipanel::big_emoji(m).filter(|_| emoji_sets::large_emoji(ui.ctx())) {
         return emojipanel::big_emoji_bubble(ui, m, n, look);
     }
     let kind = m.media.as_ref().map(|i| i.kind);

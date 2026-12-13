@@ -543,6 +543,10 @@ pub enum Cmd {
     LoadEmojiKeywords(String),
     /// Pictures of custom emoji by document id; they come as `ImgKey::Emoji`.
     LoadCustomEmoji(Vec<i64>),
+    /// The user's custom emoji sets without their emoji (`messages.getEmojiStickers`).
+    LoadEmojiSets,
+    /// One custom emoji set with its emoji (`messages.getStickerSet`), for the panel and reaction picker.
+    LoadEmojiSet(i64),
     /// Message effects for the send menu and received messages (`messages.getAvailableEffects`),
     /// then each one's animation file.
     LoadEffects,
@@ -822,6 +826,10 @@ pub enum Ev {
     Image { key: ImgKey, image: ColorImage },
     /// The `.tgs` file of an animated custom emoji, played in text once its still picture is shown.
     CustomEmojiFile { id: i64, path: std::path::PathBuf },
+    /// The installed custom emoji sets, their emoji still empty.
+    EmojiSets(Vec<StickerSetInfo>),
+    /// One custom emoji set in full.
+    EmojiSet(StickerSetInfo),
     /// Message effects that can be sent and shown.
     Effects(Vec<Effect>),
     /// The `.tgs` animation of a message effect, played over its message.
@@ -1533,7 +1541,7 @@ impl Worker {
             cmd @ Cmd::LoadGifts(_) => self.gifts_cmd(cmd).await,
             cmd @ Cmd::Report { .. } => self.report_cmd(cmd).await,
             cmd @ Cmd::LoadEmojiKeywords(_) => self.emoji_keywords_cmd(cmd).await,
-            cmd @ Cmd::LoadCustomEmoji(_) => self.custom_emoji_cmd(cmd).await,
+            cmd @ (Cmd::LoadCustomEmoji(_) | Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_)) => self.custom_emoji_cmd(cmd).await,
             Cmd::LoadEffects => self.effects_cmd().await,
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,

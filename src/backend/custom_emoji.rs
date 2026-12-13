@@ -9,11 +9,33 @@ use crate::i18n::lf;
 
 /// The server answers at most this many documents per request.
 const BATCH: usize = 200;
+/// Sets listed in the panel at most.
+const SETS_MAX: usize = 60;
 
 impl Worker {
     pub(super) async fn custom_emoji_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
-        let Cmd::LoadCustomEmoji(ids) = cmd else { return Ok(()) };
         let client = self.client()?;
+        let ids = match cmd {
+            Cmd::LoadCustomEmoji(ids) => ids,
+            Cmd::LoadEmojiSets => {
+                let all = client.invoke(&tl::functions::messages::GetEmojiStickers { hash: 0 }).await.map_err(|e| lf!("Власні емодзі: {e}", "Custom emoji: {e}"))?;
+                let mut sets = Vec::new();
+                if let tl::enums::messages::AllStickers::Stickers(all) = all {
+                    for tl::enums::StickerSet::Set(set) in all.sets.into_iter().filter(|tl::enums::StickerSet::Set(s)| !s.archived).take(SETS_MAX) {
+                        sets.push(self.set_info(set, Vec::new()));
+                    }
+                }
+                self.out.send(Ev::EmojiSets(sets));
+                return Ok(());
+            }
+            Cmd::LoadEmojiSet(id) => {
+                let input = self.set_input(id)?;
+                let set = self.full_set(&client, input).await?;
+                self.out.send(Ev::EmojiSet(set));
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
         let Some(loader) = self.loader.clone() else { return Ok(()) };
         let out = self.out.clone();
         tokio::spawn(async move {
