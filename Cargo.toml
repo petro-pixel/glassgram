@@ -19,11 +19,11 @@ epaint = { version = "0.37.0", features = ["color_fonts"] }
 # (emoji.rs). Both already in the build via epaint, pure Rust.
 unicode-properties = { version = "0.1.4", default-features = false, features = ["emoji"] }
 unicode-segmentation = "1.13"
-grammers-client = { version = "0.11", features = ["proxy"] }
-grammers-session = "0.11.0"
+grammers-client = { version = "0.12", features = ["proxy"] }
+grammers-session = "0.12.0"
 # Two-step verification (backend/password.rs): grammers' SRP proof for the current password, and the
 # same crates it uses (all already in the build, pure Rust) to hash a new one.
-grammers-crypto = "0.11"
+grammers-crypto = "0.12"
 num-bigint = "0.5"
 pbkdf2 = "0.13"
 hmac = "0.13"

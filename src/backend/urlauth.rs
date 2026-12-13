@@ -82,7 +82,7 @@ impl Worker {
             }
             Cmd::AcceptUrlAuth { from, url, write_allowed } => {
                 let (peer, msg_id, button_id, link) = target(self, &from, &url)?;
-                let req = tl::functions::messages::AcceptUrlAuth { write_allowed, share_phone_number: false, peer, msg_id, button_id, url: link, match_code: None };
+                let req = tl::functions::messages::AcceptUrlAuth { write_allowed, share_phone_number: false, peer, msg_id, button_id, url: link, match_code: None, tonconnect_session: None };
                 let res = client.invoke(&req).await.map_err(|e| lf!("Не вдалося увійти: {e}", "Could not log in: {e}"))?;
                 // The signed address from the server; without one, the plain one.
                 let open = match res {

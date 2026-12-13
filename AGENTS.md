@@ -6,7 +6,7 @@ What to do next is in [ROADMAP.md](ROADMAP.md); how the code is organised is in 
 ## The project in brief
 
 Glassgram is a desktop Telegram client in Rust: `eframe`/`egui` (`wgpu` renderer), MTProto via
-`grammers` (API layer 230). License: GPL-3.0-or-later. The interface copies the structure of
+`grammers` (API layer 233). License: GPL-3.0-or-later. The interface copies the structure of
 Telegram Desktop with a "liquid glass" layer on top.
 
 ```sh

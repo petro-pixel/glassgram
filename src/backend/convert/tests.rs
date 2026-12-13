@@ -78,6 +78,7 @@ fn user(id: i64, first: &str, last: Option<&str>) -> tl::types::User {
         bot_active_users: None,
         bot_verification_icon: None,
         send_paid_messages_stars: None,
+        bot_forum_sidebar: false,
         linked_community_id: None,
     }
 }
@@ -161,6 +162,9 @@ fn channel(id: i64, title: &str, broadcast: bool) -> tl::types::Channel {
         subscription_until_date: None,
         bot_verification_icon: None,
         send_paid_messages_stars: None,
+        forum_sidebar: false,
+        in_news: false,
+        pinned_msg_id: None,
         linked_monoforum_id: None,
         linked_community_id: None,
     }
@@ -652,6 +656,7 @@ fn reply_header(msg_id: i32, top: Option<i32>, forum: bool) -> tl::types::Messag
         quote_offset: None,
         todo_item_id: None,
         poll_option: None,
+        quote_rich: None,
     }
 }
 
