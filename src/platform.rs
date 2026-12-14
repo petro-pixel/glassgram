@@ -7,6 +7,12 @@ use std::process::Command;
 #[cfg(target_os = "linux")]
 mod portal;
 
+/// Inside Flatpak: the tray then can't own a D-Bus name of its own (the sandbox only allows the app id).
+#[cfg(target_os = "linux")]
+pub fn sandboxed() -> bool {
+    portal::sandboxed()
+}
+
 /// Session, cache and settings: `~/.local/share/glassgram` (or `$XDG_DATA_HOME`) on Linux,
 /// `%APPDATA%\glassgram` on Windows, `~/Library/Application Support/glassgram` on macOS.
 pub fn data_dir() -> PathBuf {

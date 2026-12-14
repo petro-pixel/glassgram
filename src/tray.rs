@@ -227,7 +227,9 @@ mod imp {
     }
 
     pub fn spawn(tx: Sender<TrayEv>, ctx: egui::Context, notifications: bool) -> Result<Handle, String> {
-        Tray { tx, ctx, unread: 0, notifications }.spawn().map(Handle).map_err(|e| e.to_string())
+        // Flatpak forbids owning `org.kde.StatusNotifierItem-…`; the watcher takes the bare connection.
+        let tray = Tray { tx, ctx, unread: 0, notifications }.disable_dbus_name(crate::platform::sandboxed());
+        tray.spawn().map(Handle).map_err(|e| e.to_string())
     }
 }
 
