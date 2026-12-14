@@ -35,10 +35,10 @@ pub(super) fn add(chat: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
 
 pub(super) fn handle(app: &mut App, cmd: Cmd) {
     match cmd {
-        Cmd::LoadCalls { .. } => {
+        Cmd::LoadCalls { missed, .. } => {
             let mut calls: Vec<SearchHit> = app
                 .demo_history()
-                .flat_map(|(_, (title, kind), msgs)| msgs.iter().filter(|m| m.call.is_some()).map(move |m| SearchHit { chat: title.to_owned(), kind, msg: m.clone() }))
+                .flat_map(|(_, (title, kind), msgs)| msgs.iter().filter(|m| m.call.is_some_and(|c| !missed || c.dir(m.out) == crate::backend::CallDir::Missed)).map(move |m| SearchHit { chat: title.to_owned(), kind, msg: m.clone() }))
                 .collect();
             calls.sort_by_key(|h| std::cmp::Reverse(h.msg.ts));
             app.push_event(Ev::CallLog { calls, append: false, more: false });
