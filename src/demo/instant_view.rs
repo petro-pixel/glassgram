@@ -35,7 +35,8 @@ pub(super) fn post(base: Msg) -> Msg {
 }
 
 pub(super) fn rich_post(base: Msg) -> Msg {
-    Msg { id: RICH, text: "Glass interfaces, ten years later: the long read as a rich message.".into(), rich: true, views: Some(2_300), ..base }
+    let page = super::rich_message::page(URL, COVER);
+    Msg { id: RICH, text: "Glass interfaces, ten years later: the long read as a rich message.".into(), rich: true, rich_page: Some(Box::new(page)), views: Some(2_300), ..base }
 }
 
 /// The link card's picture in the bubble.
@@ -107,7 +108,7 @@ fn page() -> IvPage {
         },
         IvBlock::Footer(t("Made with Telegraph")),
     ];
-    IvPage { url: URL.into(), blocks, views: Some(12_400), rtl: false }
+    IvPage { url: URL.into(), blocks, views: Some(12_400), rtl: false, part: false }
 }
 
 /// Answers `Cmd::InstantView`: the demo article with its pictures, or the usual refusal.

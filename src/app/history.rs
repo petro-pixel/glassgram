@@ -351,11 +351,13 @@ impl App {
             manual,
             translated: shown.is_some(),
         };
+        self.rich_prepare(ui, peer, m);
         if let Some(a) = bubble(ui, shown.as_ref().unwrap_or(m), look, reply, photo, sticker) {
             action = Some(a);
         }
         self.want_translation(ui, peer, m, bubble_top);
-        if m.rich {
+        // A layout drawn whole in the bubble needs no button; a cut one does.
+        if m.rich && m.rich_page.as_ref().is_none_or(|p| p.part) {
             let w = (ui.available_width() * 0.72).min(340.0);
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
             let x = if m.out { row.right() - 10.0 - w } else { row.left() + 10.0 };

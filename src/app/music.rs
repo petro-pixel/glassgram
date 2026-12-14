@@ -140,6 +140,8 @@ impl App {
                 .collect();
             tracks.sort_by_key(|t| t.id);
             tracks
+        } else if id <= rich_message::TRACK_BASE {
+            self.rich_queue(peer).unwrap_or_default().into_iter().map(|(id, info)| Track { id, info }).collect()
         } else if id < 0 {
             let saved = self.music.saved.get(&peer).map_or(&[][..], |s| &s.0[..]);
             saved.iter().enumerate().map(|(k, info)| Track { id: -1 - k as i32, info: info.clone() }).collect()
@@ -154,7 +156,7 @@ impl App {
     }
 
     /// Plays a queued track: from history the usual way, otherwise straight from the queue.
-    fn music_play(&mut self, peer: PeerId, id: i32) {
+    pub(super) fn music_play(&mut self, peer: PeerId, id: i32) {
         self.music_restart_count();
         if self.find(peer, id).is_some() {
             // `play` toggles the track it already has; here a track always starts.
@@ -179,7 +181,10 @@ impl App {
         self.playback.player.stop();
         self.playback.wanted.retain(|_, ext| *ext);
         if self.playback.wanted.insert((peer, id), false).is_none() {
-            self.send(if id < 0 { Cmd::LoadSavedTrack { peer, index: -1 - id } } else { Cmd::LoadMedia { peer, id } });
+            let cmd = if id <= rich_message::TRACK_BASE { self.rich_track_cmd(peer, id) } else if id < 0 { Some(Cmd::LoadSavedTrack { peer, index: -1 - id }) } else { Some(Cmd::LoadMedia { peer, id }) };
+            if let Some(cmd) = cmd {
+                self.send(cmd);
+            }
         }
     }
 
@@ -279,7 +284,8 @@ impl App {
         let now = std::time::Instant::now();
         let dt = self.music.last_tick.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f64().min(1.0));
         let player = &self.playback.player;
-        if self.music.voice || self.music.reported || !player.is(peer, id) || !player.playing() {
+        // A rich message's track has no message of its own to report it by.
+        if self.music.voice || self.music.reported || id <= rich_message::TRACK_BASE || !player.is(peer, id) || !player.playing() {
             return;
         }
         self.music.listened += dt * player.speed as f64;
@@ -299,6 +305,11 @@ impl App {
 
     /// Adds a track to our profile music, or removes it if it is there.
     pub(super) fn music_save(&mut self, peer: PeerId, id: i32) {
+        // The server finds the file by its message, which a rich message's track doesn't have.
+        if id <= rich_message::TRACK_BASE {
+            self.toast = Some((l!("Цей трек не можна додати до профілю", "This track can't be added to your profile").into(), 0.0, true));
+            return;
+        }
         let doc = if id > 0 { self.find(peer, id).and_then(|m| m.media.as_ref()).map(|i| i.doc) } else { self.music.track(id).map(|t| t.info.doc) };
         let unsave = doc.is_some_and(|d| d != 0 && self.music.mine.contains(&d));
         self.send(Cmd::SaveMusic { peer, id, unsave });

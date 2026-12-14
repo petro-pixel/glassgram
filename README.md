@@ -210,6 +210,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/share.rs`, `src/backend/share.rs` | "Location" and "Contact" in the 📎 menu |
 | `src/app/paid.rs`, `src/backend/paid.rs` | Paid messages beyond the own price: the bar and "Remove fee" (with a refund) for someone who pays us, people exempt from the fee and the link for free messages in Privacy → Messages, opening such links, a group's price or a channel's direct messages in its Edit box, the service messages about them (no paying) |
 | `src/app/instant_view.rs`, `src/backend/instant_view.rs` | Instant View: the "Instant View" button on link previews and the article reader (`messages.getWebPage`, `Page` blocks) |
+| `src/app/rich_message.rs`, `src/backend/rich_message.rs` | Rich messages in the bubble: the layout, files, music as a playlist, buttons, rich quotes (`messages.getRichMessage`) |
 | `src/app/info.rs`, `src/backend/info.rs` | Chat info column: profile, members, shared media, per-chat notifications, leave / clear / delete |
 | `src/app/settings_pages.rs` | Settings pages (Telegram Desktop layout), My Account editor |
 | `src/app/photoedit.rs`, `src/app/photoedit/` | Photo and clip editor in the "Send files" box and for sent photos: crop with aspect presets, rotate, straighten, flip, drawing with blur and an eraser (`brush.rs`), text in three styles and fonts, emoji (`stickers.rs`); rendered on a thread (`render.rs`, `vello_cpu`) into a temporary file; GIFs and videos trimmed, muted and rendered through ffmpeg (`clip.rs`) |
@@ -262,7 +263,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 - A chat where every message costs Stars (`send_paid_messages_stars`) shows the price as "⭐ N" at the right of the message field; sending there says that Glassgram can't send paid messages yet instead of failing. Your own price is set in Settings → Privacy and Security → "Who can message me" → "Paid messages".
 - In a group or channel that lets you post as a channel you run, a round avatar left of 📎 shows who messages go as; a click lists your account and those channels (Premium-only ones are marked) and picks the default for that chat.
 - Right-click 📎: "Location" sends typed or pasted coordinates, "Contact" sends one of your contacts.
-- A rich message has "Open in full" under it: its whole layout opens in the Instant View reader.
+- A rich message is drawn in its bubble: headings, lists, quotes, code, pictures, files, music and buttons. A click on a file saves it to Downloads; ▶ on a track plays the message's tracks as a playlist in the music bar; a button with a link shows the address in a tooltip and opens it in the browser. A click on a picture, or "Open in full" under a message the server sent only the start of, opens the whole layout in the Instant View reader.
 - A chat in another language (where Telegram allows it) shows "Translate to …" under the header: a click shows its messages translated in place, marked "translated" by the time (Telegram Premium), "Show original" switches back. ⚙ on the bar picks the language, "Don't translate …" stops offering that language, "Hide the bar" hides it for the chat; "Translate chat" in the chat's menu in the list brings it back.
 - "Select" in the message menu turns on selection mode; Esc leaves it.
 - A message of just 🎲 🎯 🏀 ⚽ 🎰 or 🎳 is sent as a game.

@@ -22,6 +22,9 @@ impl Worker {
             Some((t, e, o)) => (Some(t), e, Some(o)),
             None => (None, None, None),
         };
+        // A rich message is quoted as rich text instead.
+        let quote_rich = reply.quote.as_ref().filter(|q| q.rich).map(rich_message::quote_rich);
+        let (quote_text, quote_entities) = if quote_rich.is_some() { (None, None) } else { (quote_text, quote_entities) };
         Ok(tl::types::InputReplyToMessage {
             reply_to_msg_id: reply.id,
             top_msg_id: None,
@@ -32,7 +35,7 @@ impl Worker {
             monoforum_peer_id: None,
             todo_item_id: None,
             poll_option: None,
-            quote_rich: None,
+            quote_rich,
         }
         .into())
     }

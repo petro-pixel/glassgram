@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use grammers_client::media::Photo;
 use grammers_client::tl;
 
-use super::{Cmd, DocLoc, Ev, ImgKey, Loader, Worker, PHOTO_PT};
+use serde::{Deserialize, Serialize};
+
+use super::{ButtonAction, ButtonStyle, Cmd, DocLoc, Ev, ImgKey, Loader, MediaInfo, Worker, PHOTO_PT};
 use crate::format::{Span, Style};
 use crate::i18n::{l, lf};
 
@@ -16,7 +18,7 @@ const MAX_PICTURES: usize = 60;
 const MAX_DEPTH: u8 = 6;
 
 /// Text with formatting, in the same byte-offset spans as message text.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct IvText {
     pub text: String,
     pub spans: Vec<Span>,
@@ -33,7 +35,7 @@ impl IvText {
 }
 
 /// A related article at the end of the page.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IvArticle {
     pub url: String,
     pub title: String,
@@ -43,7 +45,7 @@ pub struct IvArticle {
 }
 
 /// One block of the page; kinds we can't draw are dropped while converting.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum IvBlock {
     Title(IvText),
     Subtitle(IvText),
@@ -65,15 +67,32 @@ pub enum IvBlock {
     /// An embedded page or post we can't run: a link card.
     Embed { url: String, caption: IvText },
     Related { title: IvText, articles: Vec<IvArticle> },
+    /// A file by document id, with its name and size.
+    Document { id: i64, name: String, size: String, caption: IvText },
+    /// A music file by document id: tracks of one message play as a playlist.
+    Audio { id: i64, info: MediaInfo, caption: IvText },
+    /// A row of buttons (`pageBlockButtonRow`).
+    Buttons(Vec<IvButton>),
+}
+
+/// A button inside a rich message; its action comes from the sender, so it is untrusted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IvButton {
+    pub text: String,
+    pub action: ButtonAction,
+    pub style: ButtonStyle,
 }
 
 /// A page ready to draw.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct IvPage {
     pub url: String,
     pub blocks: Vec<IvBlock>,
     pub views: Option<i32>,
     pub rtl: bool,
+    /// Only the start of a rich message: the rest comes with `messages.getRichMessage`.
+    #[serde(default)]
+    pub part: bool,
 }
 
 /// `RichText` flattened into text and spans.
@@ -137,7 +156,11 @@ fn push_rich(out: &mut IvText, t: &tl::enums::RichText, depth: u8) {
         R::TextMentionName(x) => (Some(&x.text), None, None),
         R::TextDate(x) => (Some(&x.text), None, None),
         R::TextDiff(x) => (Some(&x.text), None, None),
-        R::TextButton(x) => (Some(&x.text), None, None),
+        // Only link buttons work inside text; the rest read as their label.
+        R::TextButton(x) => match super::rich_message::button_link(&x.r#type) {
+            Some(url) => (Some(&x.text), Some(Style::Link), Some(url)),
+            None => (Some(&x.text), None, None),
+        },
         R::TextTonAddress(x) => (Some(&x.text), None, None),
     };
     if let Some(inner) = inner {
@@ -156,9 +179,9 @@ fn push_rich(out: &mut IvText, t: &tl::enums::RichText, depth: u8) {
 }
 
 /// The page's photos and documents by id, for blocks that refer to them.
-struct Media<'a> {
+pub(super) struct Media<'a> {
     photos: HashMap<i64, &'a tl::types::Photo>,
-    docs: HashMap<i64, &'a tl::types::Document>,
+    pub(super) docs: HashMap<i64, &'a tl::types::Document>,
 }
 
 impl Media<'_> {
@@ -189,7 +212,7 @@ fn size_of(s: &tl::enums::PhotoSize) -> Option<(i32, i32)> {
     }
 }
 
-fn caption(c: &tl::enums::PageCaption) -> (IvText, IvText) {
+pub(super) fn caption(c: &tl::enums::PageCaption) -> (IvText, IvText) {
     let tl::enums::PageCaption::Caption(c) = c;
     (rich(&c.text), rich(&c.credit))
 }
@@ -210,7 +233,7 @@ pub(super) fn convert(page: &tl::types::Page) -> IvPage {
     for b in &page.blocks {
         push_block(&mut blocks, b, &media, 0);
     }
-    IvPage { url: page.url.clone(), blocks, views: page.views, rtl: page.rtl }
+    IvPage { url: page.url.clone(), blocks, views: page.views, rtl: page.rtl, part: page.part }
 }
 
 fn push_block(out: &mut Vec<IvBlock>, b: &tl::enums::PageBlock, media: &Media, depth: u8) {
@@ -309,7 +332,10 @@ fn push_block(out: &mut Vec<IvBlock>, b: &tl::enums::PageBlock, media: &Media, d
             table(out, x);
             None
         }
-        // Anchors, channels, audio, maps, buttons, documents and anything newer are skipped.
+        B::Document(x) => super::rich_message::document(x.document_id, &x.caption, media),
+        B::Audio(x) => super::rich_message::document(x.audio_id, &x.caption, media),
+        B::ButtonRow(x) => super::rich_message::buttons(x),
+        // Anchors, channels, maps and anything newer are skipped.
         _ => None,
     };
     out.extend(block);
