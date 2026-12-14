@@ -628,7 +628,8 @@ pub(super) fn bubble(
     // A shown AI summary is laid out in place of the text.
     let brief = aitext::brief(ui.ctx(), m);
     let summary = brief.as_ref().and_then(|b| b.text());
-    let body = (!m.text.is_empty()).then(|| match summary {
+    // A rich message's text is its layout, drawn as the card.
+    let body = (!m.text.is_empty() && m.rich_page.is_none()).then(|| match summary {
         Some((text, spans)) => p.layout_job(format::layout(text, spans, glass::msg_font(), ink(), link, text_w, true)),
         None => custom_emoji::galley(&p, format::layout(&m.text, &m.spans, glass::msg_font(), ink(), link, text_w, revealed), &m.spans, revealed),
     });
@@ -678,8 +679,11 @@ pub(super) fn bubble(
         block.x = block.x.max(n.size().x.max(sz.size().x) + 56.0);
         block.y += FILE_H + 4.0;
     }
-    let card_w = text_w.min(320.0);
-    let card_h = card_height(ui, m, card_w, chosen);
+    let card_w = if m.rich_page.is_some() { text_w } else { text_w.min(320.0) };
+    let card_h = match &m.rich_page {
+        Some(page) => rich_message::card_height(ui, m, page, card_w, revealed),
+        None => card_height(ui, m, card_w, chosen),
+    };
     if card_h > 0.0 {
         block.x = block.x.max(card_w);
         block.y += card_h + 6.0;
@@ -820,7 +824,11 @@ pub(super) fn bubble(
     }
     let mut card_action = None;
     if card_h > 0.0 {
-        card_action = draw_card(ui, m, Rect::from_min_size(cursor, vec2(block.x, card_h)), look);
+        let r = Rect::from_min_size(cursor, vec2(block.x, card_h));
+        card_action = match &m.rich_page {
+            Some(page) => rich_message::draw_card(ui, m, page, r, revealed),
+            None => draw_card(ui, m, r, look),
+        };
         cursor.y += card_h + 6.0;
     }
     if let Some(g) = heard {

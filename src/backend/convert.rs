@@ -270,7 +270,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         day: day(m.date()),
         edited: m.edit_date().is_some(),
         reply_to: m.reply_to_message_id(),
-        reply_quote: reply_header(m).filter(|h| h.quote).and_then(|h| h.quote_text.clone()).filter(|t| !t.is_empty()),
+        reply_quote: reply_header(m).filter(|h| h.quote).and_then(rich_message::quote_of_header).filter(|t| !t.is_empty()),
         // `reply_to_peer_id` is set only for replies to another chat.
         reply_elsewhere: reply_header(m).and_then(|h| h.reply_to_peer_id.as_ref()).map(|p| names.lock().unwrap().get(&PeerId::from(p)).cloned().unwrap_or_default()),
         photo,
@@ -340,8 +340,15 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         factcheck: factcheck::of_message(&m.raw),
         rank: factcheck::rank(&m.raw),
         rich: instant_view::has_rich(&m.raw),
+        rich_page: rich_message::layout(&m.raw).map(Box::new),
     };
     let mut msg = msg;
+    // A rich message may come without plain text: previews, search and quotes use the layout's.
+    if msg.text.is_empty()
+        && let Some(page) = &msg.rich_page
+    {
+        msg.text = rich_message::plain_text(page);
+    }
     if let Some(t) = viewonce::ttl(&m.raw).filter(|t| t.expired) {
         msg.photo = !t.video;
         msg.expire_media();

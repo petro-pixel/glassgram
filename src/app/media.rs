@@ -108,6 +108,7 @@ impl App {
     /// Starts, syncs with audio and removes video clips according to the visible list.
     pub(super) fn update_clips(&mut self, now: f64) {
         self.prefetch_media();
+        self.rich_fetch_pictures();
         let wanted = std::mem::take(self.playback.clip_wanted.get_mut());
         self.playback.clips.retain(|k, _| wanted.contains(k));
         let ppp = self.ctx.pixels_per_point();

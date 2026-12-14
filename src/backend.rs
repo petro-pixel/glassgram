@@ -60,7 +60,8 @@ use crate::i18n::{l, lf};
 mod chatview;
 mod suggest;
 mod instant_view;
-pub use instant_view::{IvArticle, IvBlock, IvPage, IvText};
+pub use instant_view::{IvArticle, IvBlock, IvButton, IvPage, IvText};
+mod rich_message;
 pub use suggest::{BotCmd, CardKind, Mentionable, WebPageInfo};
 mod giveaways;
 mod games;
@@ -692,6 +693,9 @@ pub enum Cmd {
     /// A rich message's full layout (`messages.getRichMessage`); answered with `Ev::InstantView`
     /// under `key`, since the reader draws the same blocks.
     RichMessage { peer: PeerId, id: i32, key: String },
+    /// File `doc` of rich message `id`: saved to Downloads (`Ev::Downloaded`), or with `track`
+    /// into the media cache as that playlist id (`Ev::MediaReady`).
+    RichFile { peer: PeerId, id: i32, doc: i64, track: Option<i32> },
     /// Chat members for the @mention popup.
     LoadMentions { peer: PeerId, query: String },
     /// Chat bot commands for the `/` menu.
@@ -1600,6 +1604,7 @@ impl Worker {
             cmd @ (Cmd::LoadSponsored(_) | Cmd::ViewSponsored(_) | Cmd::ClickSponsored(_) | Cmd::ReportSponsored { .. } | Cmd::SetAdsEnabled(_)) => self.sponsored_cmd(cmd).await,
             Cmd::WebPreview(text) => self.web_preview(text),
             cmd @ (Cmd::InstantView { .. } | Cmd::RichMessage { .. }) => self.instant_view_cmd(cmd).await,
+            cmd @ Cmd::RichFile { .. } => self.rich_message_cmd(cmd).await,
             Cmd::LoadMentions { peer, query } => self.load_members(peer, query),
             Cmd::LoadBotCommands(peer) => self.load_bot_commands(peer),
             Cmd::LoadChatInfo(_)

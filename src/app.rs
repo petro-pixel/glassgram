@@ -133,6 +133,7 @@ mod botbuttons;
 mod factcheck;
 mod member_tags;
 mod instant_view;
+mod rich_message;
 mod videoplayer;
 mod music;
 mod attachbots;
@@ -274,6 +275,14 @@ enum Action {
     InstantView(i32),
     /// Open a rich message's full layout in the reader.
     RichMessage(i32),
+    /// Save a file of a rich message: (message, document).
+    RichFile(i32, i64),
+    /// Play or pause a track of a rich message: (message, document).
+    RichTrack(i32, i64),
+    /// A button inside a rich message: (message, button).
+    RichButton(i32, backend::IvButton),
+    /// A link in a rich message's text, and whether its label hides the address.
+    RichLink(String, bool),
     /// Play the message's bot game.
     Game(i32),
     /// "Learn more" about the message's giveaway.
@@ -665,6 +674,7 @@ pub struct App {
     fact_checks: factcheck::FactChecks,
     member_tags: member_tags::MemberTags,
     instant_view: instant_view::InstantView,
+    rich_messages: rich_message::RichMessages,
     edit_media: editmedia::EditMedia,
     websites: websites::Websites,
     login_security: login_security::LoginSecurity,
@@ -978,6 +988,7 @@ impl App {
             fact_checks: factcheck::FactChecks::default(),
             member_tags: member_tags::MemberTags::default(),
             instant_view: instant_view::InstantView::default(),
+            rich_messages: rich_message::RichMessages::default(),
             edit_media: editmedia::EditMedia::default(),
             websites: websites::Websites::default(),
             login_security: login_security::LoginSecurity::default(),
@@ -1611,7 +1622,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) | Action::GameScores(_) => {}
+            Action::RichMessage(_) | Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) | Action::GameScores(_) => {}
         }
     }
 

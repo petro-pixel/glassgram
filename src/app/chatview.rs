@@ -375,6 +375,7 @@ impl App {
             Action::Effect(id) => self.replay_effect(peer, id),
             Action::InstantView(id) => self.open_instant_view(peer, id),
             Action::RichMessage(id) => self.open_rich_message(peer, id),
+            a @ (Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..)) => self.rich_action(peer, a),
             Action::Game(id) => self.send(Cmd::PlayGame { peer, id }),
             Action::Giveaway(id) => self.open_giveaway(peer, id),
             Action::GameScores(id) => self.open_game_scores(peer, id),

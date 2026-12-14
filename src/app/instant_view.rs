@@ -2,7 +2,7 @@
 //! "Instant View" button, and the article opens in a reading window over the chat.
 
 use super::*;
-use crate::backend::{IvArticle, IvBlock, IvPage, IvText};
+use crate::backend::{IvArticle, IvBlock, IvButton, IvPage, IvText};
 use crate::format::Span;
 
 /// Widest column of article text: longer lines are hard to read.
@@ -21,8 +21,8 @@ struct Opened {
     url: String,
     /// Site name for the window header, from the link preview.
     site: String,
-    /// A rich message, not a web page: it has no address to open in the browser.
-    rich: bool,
+    /// A rich message (its id), not a web page: it has no address to open in the browser.
+    rich: Option<i32>,
     /// `None` — waiting for the server.
     page: Option<Result<IvPage, String>>,
 }
@@ -32,19 +32,23 @@ enum Click {
     Link(String),
     /// The article itself in the browser (a video we can't play here, the header button).
     Browser,
+    /// A file or a track of a rich message, by document id.
+    File(i64),
+    Track(i64),
+    Button(IvButton),
 }
 
 impl App {
     pub(super) fn open_instant_view(&mut self, peer: PeerId, id: i32) {
         let Some(w) = self.find(peer, id).and_then(|m| m.webpage.clone()) else { return };
-        self.instant_view.open = Some(Opened { peer, url: w.url.clone(), site: w.site, rich: false, page: None });
+        self.instant_view.open = Some(Opened { peer, url: w.url.clone(), site: w.site, rich: None, page: None });
         self.send(Cmd::InstantView { url: w.url });
     }
 
     pub(super) fn open_rich_message(&mut self, peer: PeerId, id: i32) {
         let key = format!("rich:{peer:?}:{id}");
         let site = l!("Повідомлення", "Message").to_owned();
-        self.instant_view.open = Some(Opened { peer, url: key.clone(), site, rich: true, page: None });
+        self.instant_view.open = Some(Opened { peer, url: key.clone(), site, rich: Some(id), page: None });
         self.send(Cmd::RichMessage { peer, id, key });
     }
 
@@ -78,7 +82,7 @@ impl App {
         let browser = close.translate(vec2(-40.0, 0.0));
         let mut click = None;
         let closed = glass::icon_button(ui, close, "iv-close", Icon::Close, false, true).clicked();
-        if !o.rich && glass::icon_button(ui, browser, "iv-browser", Icon::Globe, false, true).on_hover_text(l!("Відкрити в браузері", "Open in browser")).clicked() {
+        if o.rich.is_none() && glass::icon_button(ui, browser, "iv-browser", Icon::Globe, false, true).on_hover_text(l!("Відкрити в браузері", "Open in browser")).clicked() {
             click = Some(Click::Browser);
         }
         p.hline(panel.x_range().shrink(18.0), panel.top() + 54.0, egui::Stroke::new(1.0, glass::veil(22)));
@@ -103,7 +107,8 @@ impl App {
                             ui.label(egui::RichText::new(e).size(14.5).color(glass::danger()));
                         }
                         Some(Ok(page)) => {
-                            let r = Reader { tex: &self.textures, depth: 0 };
+                            let track = self.rich_reader_track(o.peer, o.rich);
+                            let r = Reader { tex: &self.textures, depth: 0, files: o.rich.is_some(), track };
                             click = r.blocks(ui, &page.blocks).or(click.take());
                             if let Some(n) = page.views.filter(|n| *n > 0) {
                                 ui.add_space(16.0);
@@ -116,14 +121,17 @@ impl App {
                 });
             });
         });
-        let page_url = o.url.clone();
+        let (page_url, msg) = (o.url.clone(), o.rich);
         if closed {
             self.instant_view.open = None;
         }
-        match click {
-            Some(Click::Link(url)) => self.open_link(&url),
-            Some(Click::Browser) => self.open_link(&page_url),
-            None => {}
+        match (click, msg) {
+            (Some(Click::Link(url)), _) => self.open_link(&url),
+            (Some(Click::Browser), _) => self.open_link(&page_url),
+            (Some(Click::File(doc)), Some(msg)) => self.rich_file(peer, msg, doc),
+            (Some(Click::Track(doc)), Some(msg)) => self.rich_play(peer, msg, doc),
+            (Some(Click::Button(b)), msg) => self.rich_button(peer, msg, b),
+            _ => {}
         }
     }
 }
@@ -135,10 +143,15 @@ fn one_line(text: &str, font: FontId, color: Color32, width: f32) -> LayoutJob {
 }
 
 /// Draws blocks top to bottom; borrows only what drawing needs, so `App` stays free for the click.
+#[derive(Clone, Copy)]
 struct Reader<'a> {
     tex: &'a textures::Textures,
     /// Nesting of lists, for the indent.
     depth: u8,
+    /// Files and tracks can be fetched: the page is a rich message.
+    files: bool,
+    /// The rich message's track in the player: (document, playing, loading, progress).
+    track: Option<(i64, bool, bool, f32)>,
 }
 
 impl Reader<'_> {
@@ -249,6 +262,25 @@ impl Reader<'_> {
                 caption_line(ui, caption).or(click)
             }
             IvBlock::Related { title, articles } => self.related(ui, title, articles),
+            IvBlock::Document { id, name, size, caption } => {
+                ui.add_space(12.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+                let id = *id;
+                let click = (rich_message::file_row(ui, ui.scope_id().with(("iv-file", id)), r, false, name, size) && self.files).then_some(Click::File(id));
+                caption_line(ui, caption).or(click)
+            }
+            IvBlock::Audio { id, info, caption } => {
+                ui.add_space(12.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
+                let state = self.track.filter(|t| t.0 == *id).map(|t| (t.1, t.2, t.3));
+                let click = (rich_message::track_row(ui, ui.scope_id().with(("iv-track", *id)), r, false, info, state) && self.files).then_some(Click::Track(*id));
+                caption_line(ui, caption).or(click)
+            }
+            IvBlock::Buttons(row) => {
+                ui.add_space(12.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+                rich_message::button_row(ui, ui.scope_id().with("iv-buttons"), r, row).map(Click::Button)
+            }
         }
     }
 
@@ -256,7 +288,7 @@ impl Reader<'_> {
         let mut click = None;
         let font = FontId::proportional(15.0);
         let mark_w = items.iter().map(|(m, _)| m.chars().count()).max().unwrap_or(1) as f32 * 9.0 + 12.0;
-        let inner = Reader { tex: self.tex, depth: self.depth + 1 };
+        let inner = Reader { depth: self.depth + 1, ..*self };
         for (i, (mark, blocks)) in items.iter().enumerate() {
             ui.push_id(("li", i), |ui| {
                 let top = ui.cursor().top();

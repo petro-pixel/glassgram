@@ -46,6 +46,9 @@ pub struct Quote {
     /// Formatting of `text`, cut out of the message's own.
     #[serde(default)]
     pub spans: Vec<format::Span>,
+    /// Quotes a rich message: sent as `quote_rich`.
+    #[serde(default)]
+    pub rich: bool,
 }
 
 /// What a new message replies to: a message in this chat or in another one, maybe quoting a part of it.
@@ -806,6 +809,9 @@ pub struct Msg {
     /// A 2026 rich message: its full layout opens in the reader (`messages.getRichMessage`).
     #[serde(default)]
     pub rich: bool,
+    /// The rich message's layout as it came with the message, drawn in the bubble.
+    #[serde(default)]
+    pub rich_page: Option<Box<IvPage>>,
 }
 
 impl Msg {
@@ -864,6 +870,7 @@ impl Msg {
             factcheck: None,
             rank: None,
             rich: false,
+            rich_page: None,
         }
     }
 

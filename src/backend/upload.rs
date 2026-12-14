@@ -160,12 +160,17 @@ pub(super) async fn download(client: &Client, r: PeerRef, id: i32) -> Result<Pat
         .next()
         .ok_or(l!("Повідомлення не знайдено", "Message not found"))?;
     let media = msg.media().ok_or(l!("У повідомленні немає файлу", "The message has no file"))?;
-    let name = match &media {
+    save_to_downloads(client, &media, format!("telegram_{}_{id}.jpg", r.id.bot_api_dialog_id_unchecked())).await
+}
+
+/// Saves a file into Downloads under the sender's name (made safe) or `fallback`, never over another file.
+pub(super) async fn save_to_downloads(client: &Client, media: &Media, fallback: String) -> Result<PathBuf, String> {
+    let name = match media {
         // The sender chooses the name: keep it inside Downloads.
         Media::Document(d) => d.name().filter(|n| !n.is_empty()).map(crate::platform::safe_file_name),
         _ => None,
     }
-    .unwrap_or_else(|| format!("telegram_{}_{id}.jpg", r.id.bot_api_dialog_id_unchecked()));
+    .unwrap_or(fallback);
     let dir = crate::platform::download_dir();
     let _ = std::fs::create_dir_all(&dir);
     let mut path = dir.join(&name);
@@ -176,6 +181,6 @@ pub(super) async fn download(client: &Client, r: PeerRef, id: i32) -> Result<Pat
         path = dir.join(format!("{stem} ({n}){ext}"));
         n += 1;
     }
-    client.download_media(&media, &path).await.map_err(|e| lf!("Завантаження: {e}", "Download: {e}"))?;
+    client.download_media(media, &path).await.map_err(|e| lf!("Завантаження: {e}", "Download: {e}"))?;
     Ok(path)
 }

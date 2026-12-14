@@ -68,7 +68,7 @@ pub(super) fn quote_of(text: &str, spans: &[Span], from: usize, to: usize) -> Op
         .map(|s| Span { start: s.start.max(start) - start, end: s.end.min(end) - start, ..s.clone() })
         .collect();
     let offset = text[..start].encode_utf16().count() as i32;
-    Some(Quote { text: part.to_owned(), offset, spans })
+    Some(Quote { text: part.to_owned(), offset, spans, rich: false })
 }
 
 impl App {
@@ -178,8 +178,9 @@ impl App {
         let row = |k: f32| Rect::from_min_max(pos2(inner.left(), panel.bottom() - 52.0 - k * 40.0), pos2(inner.right(), panel.bottom() - 14.0 - k * 40.0));
         if quotable
             && glass::button(ui, row(1.0), "quote-ok", l!("Цитувати виділене", "Quote selected"), true, quote.is_some()).clicked()
-            && let Some(q) = quote
+            && let Some(mut q) = quote
         {
+            q.rich = self.find(from, id).is_some_and(|m| m.rich);
             self.quoting.picking = None;
             self.quoting.chosen = Some((from, id, q));
         }
