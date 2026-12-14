@@ -36,6 +36,11 @@ impl App {
                     self.send(Cmd::Paid(crate::backend::PaidCmd::OpenLink(link)));
                 }
             }
+            _ if giftcodes::tme_giftcode(&target).is_some() => {
+                if let Some(slug) = giftcodes::tme_giftcode(&target) {
+                    self.open_gift_code(slug);
+                }
+            }
             _ if boosts::tme_boost(&target).is_some() => {
                 if let Some(name) = boosts::tme_boost(&target) {
                     self.open_boost_link(name);

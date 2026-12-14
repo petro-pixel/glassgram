@@ -165,6 +165,40 @@ pub(super) fn entry_end(ui: &mut Ui, e: Entry, row: Rect, out: bool) {
     });
 }
 
+/// Where each open popup began growing: (last frame it was seen, start time, anchor).
+type Grown = std::collections::HashMap<egui::LayerId, (u64, f64, egui::Pos2)>;
+
+/// Popups (context menus, drop-downs, submenus) grow out of the point they were opened from on a
+/// bouncy spring, as a Liquid Glass control morphs into its menu. Runs before `glass::glass_popups`,
+/// which reads the same transform for the glass under the popup.
+pub(super) fn popups(ctx: &egui::Context) {
+    let frame = ctx.cumulative_frame_nr();
+    let now = ctx.input(|i| i.time);
+    let key = Id::NULL.with("popup-growth");
+    let shown: Vec<(egui::LayerId, Rect)> = ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|l| l.order == egui::Order::Foreground && m.areas().is_visible(l))
+            .filter_map(|l| Some((l, m.area_rect(l.id)?)))
+            .collect()
+    });
+    let press = ctx.input(|i| i.pointer.press_origin().or(i.pointer.latest_pos()));
+    let mut grown: Grown = ctx.data_mut(|d| d.get_temp(key).unwrap_or_default());
+    for (layer, rect) in shown {
+        // A popup that wasn't there last frame starts over, from the corner nearest the click.
+        let fresh = (frame, now, press.map_or(rect.left_top(), |p| rect.clamp(p)));
+        let e = grown.entry(layer).or_insert(fresh);
+        if e.0 + 1 < frame {
+            *e = fresh;
+        }
+        e.0 = frame;
+        let t = since(ctx, e.1, Spring::SNAPPY);
+        let s = 0.88 + 0.12 * t;
+        ctx.set_transform_layer(layer, TSTransform::new(e.2.to_vec2() * (1.0 - s), s));
+    }
+    grown.retain(|_, e| e.0 + 2 >= frame);
+    ctx.data_mut(|d| d.insert_temp(key, grown));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
