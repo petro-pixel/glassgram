@@ -657,11 +657,14 @@ impl App {
         }
     }
 
-    /// "Advanced": connection (proxy), data and storage, spell checker, camera and media tools.
+    /// "Advanced": updates, connection (proxy), data and storage, spell checker, camera and media tools.
     fn advanced_page(&mut self, ui: &mut Ui) {
         let cameras = self.cameras.get_or_insert_with(camera::list).clone();
         let (can_play, can_record) = (self.playback.available, self.rec.available);
         egui::ScrollArea::vertical().id_salt("settings-advanced").auto_shrink(false).show(ui, |ui| {
+            // First, as Telegram Desktop's "Version and updates".
+            self.updates_section(ui);
+            ui.add_space(10.0);
             self.proxy_section(ui);
             ui.add_space(10.0);
             section_title(ui, l!("Камера для відеоповідомлень", "Camera for video messages"));

@@ -162,6 +162,28 @@ pub fn tool(name: &str) -> Command {
     cmd
 }
 
+/// Whether "Update" installs a release itself. Only Windows: the Flatpak bundle can't replace itself
+/// (Flathub's `flatpak update` will) and macOS has no installer yet, so there it opens the release page.
+pub const SELF_INSTALL: bool = cfg!(target_os = "windows");
+
+/// Starts our own checksummed installer while the app quits: Inno Setup with no windows, into the
+/// same per-user or all-users install, starting the new version when done (`/RESTART=1`, see
+/// `packaging/windows/glassgram.iss`). Never pass it anything but a file `selfupdate` verified.
+pub fn run_installer(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        // An install under %LOCALAPPDATA% was a per-user one; keep it so, without a UAC prompt.
+        let per_user = std::env::current_exe().ok().zip(dirs::data_local_dir()).is_some_and(|(exe, local)| exe.starts_with(local));
+        let scope = if per_user { "/CURRENTUSER" } else { "/ALLUSERS" };
+        Command::new(path).args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RESTART=1", scope]).spawn().is_ok()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Whether `ffmpeg` / `ffplay` can be started at all.
 pub fn has_tool(name: &str) -> bool {
     tool(name).arg("-version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())

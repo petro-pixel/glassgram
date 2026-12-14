@@ -143,6 +143,7 @@ mod paid;
 mod userqr;
 mod layout;
 mod motion;
+mod updates;
 use chatlist::sort_chats;
 use newchat::NewChat;
 
@@ -694,6 +695,8 @@ pub struct App {
     alerts: alerts::Alerts,
     richtext: richtext::RichText,
     spell: spellcheck::SpellCheck,
+    /// New releases of Glassgram itself.
+    updates: updates::Updates,
     proxies: proxy::Proxies,
     autodelete: autodelete::AutoDelete,
     /// Chat backgrounds and themes.
@@ -1005,6 +1008,7 @@ impl App {
             alerts: alerts::Alerts::default(),
             richtext: richtext::RichText::default(),
             spell: spellcheck::SpellCheck::default(),
+            updates: updates::Updates::default(),
             proxies: proxy::Proxies::default(),
             autodelete: autodelete::AutoDelete::default(),
             wallpapers: wallpapers::Wallpapers::default(),
@@ -1746,6 +1750,7 @@ impl eframe::App for App {
         if let Some(b) = &self.backend {
             let _ = b.done.recv_timeout(std::time::Duration::from_secs(2));
         }
+        self.updates_on_exit();
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
@@ -1879,6 +1884,7 @@ impl eframe::App for App {
         self.calls_view(ui);
         self.gift_code_view(ui);
         self.communities_view(ui);
+        self.updates_frame(ui);
         self.toast_view(ui, now);
         self.update_title(ui);
         self.a11y_after(ui.ctx());
