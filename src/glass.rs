@@ -2,7 +2,7 @@
 //! inner “refraction” on the far edge and a soft shadow over the live background.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use eframe::egui::{
@@ -197,6 +197,8 @@ pub struct Glass {
     pub shine: f32,
     /// Opacity of the real blur layer (0 means none).
     pub blur: f32,
+    /// Apple's "clear" variant: only softened, for controls floating over media; regular glass is frosted.
+    pub clear: bool,
 }
 
 static GPU: AtomicBool = AtomicBool::new(false);
@@ -219,7 +221,7 @@ impl Glass {
     pub fn panel(radius: f32) -> Self {
         // On a light background glass must be denser, otherwise panels blend into it.
         let alpha = if is_light() { 125 } else { 22 };
-        Self { radius, tint: Color32::from_rgba_unmultiplied(255, 255, 255, alpha), shadow: true, shine: 1.0, blur: 1.0 }
+        Self { radius, tint: Color32::from_rgba_unmultiplied(255, 255, 255, alpha), shadow: true, shine: 1.0, blur: 1.0, clear: false }
     }
 
     pub fn tinted(radius: f32, rgb: Color32, alpha: u8) -> Self {
@@ -229,7 +231,15 @@ impl Glass {
             shadow: false,
             shine: 0.8,
             blur: 0.0,
+            clear: false,
         }
+    }
+
+    /// The clear variant over photos and video: the content stays visible, only softened; pair it
+    /// with a dark tint so light text on it stays readable.
+    pub fn clear(mut self) -> Self {
+        self.clear = true;
+        self
     }
 
     pub fn frosted(mut self, opacity: f32) -> Self {
@@ -362,6 +372,7 @@ pub fn background(p: &Painter, rect: Rect, t: f64) {
     let t = if calm() { 0.0 } else { t };
     // The chat sets this frame's wallpaper again while it is laid out.
     crate::blur::set_wallpaper(None);
+    HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     if gpu() {
         p.add(crate::blur::background_callback(rect, (t % 100_000.0) as f32, is_light()));
         return;
@@ -396,9 +407,68 @@ pub fn background(p: &Painter, rect: Rect, t: f64) {
     }
 }
 
+/// Frosted glass painted so far this frame, by layer: what lies inside it is not glass of its own.
+static HOSTS: Mutex<Vec<(egui::LayerId, Rect)>> = Mutex::new(Vec::new());
+
 /// Main function: draws a glass surface.
+///
+/// Never glass on glass: a control painted inside a frosted panel on the same layer (sidebar
+/// buttons, folder tabs, the search field, buttons in a bar) becomes a plain fill on that glass.
+/// Surfaces with a shadow float above (popovers, boxes, the selection capsule) and stay glass.
 pub fn glass(p: &Painter, rect: Rect, g: Glass) {
+    let layer = p.layer_id();
+    let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    // Mostly inside is enough: a strip of tabs scrolled past the panel's edge is still on it.
+    let inside = |h: &Rect| h.expand(1.0).contains(rect.center()) && h.intersect(rect).area() >= 0.5 * rect.area();
+    if !g.shadow && hosts.iter().any(|(l, h)| *l == layer && inside(h)) {
+        drop(hosts);
+        p.extend(inset_fill(p.pixels_per_point(), rect, g));
+        return;
+    }
+    if g.blur > 0.0 {
+        hosts.push((layer, rect));
+    }
+    drop(hosts);
     p.extend(glass_shapes(p.pixels_per_point(), rect, g));
+}
+
+/// Apple's scroll edge effect: where content scrolls under floating bars, it softens into the frost
+/// toward the window edge (`top`: the edge is at the top of `rect`) instead of meeting a hard line.
+/// Without the GPU blur, a fade of the panel tone.
+pub fn scroll_edge(p: &Painter, rect: Rect, top: bool) {
+    if live_blur() {
+        let tint = rgba(chrome(), if is_light() { 70 } else { 50 });
+        let look = crate::blur::Look { opacity: 1.0, clear: false, light: is_light(), tint, adapt: 0.0, edge: if top { 1.0 } else { -1.0 } };
+        p.add(crate::blur::panel_callback(rect, 0.0, 0.0, look));
+        return;
+    }
+    let tone = rgba(chrome(), if solid() { 230 } else { 120 });
+    let (a, b) = if top { (tone, Color32::TRANSPARENT) } else { (Color32::TRANSPARENT, tone) };
+    let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()];
+    p.add(Shape::mesh(fan(&corners, rect.center(), p.pixels_per_point(), |q| mix(a, b, (q.y - rect.top()) / rect.height()))));
+}
+
+/// A control on glass: a flat fill, no lens or rim of its own. Neutral tints become a faint veil
+/// (lighter on dark glass, darker on light), coloured ones keep their colour.
+fn inset_fill(ppp: f32, rect: Rect, g: Glass) -> Vec<Shape> {
+    let r = g.radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    let pts = rounded_points(rect, r, ppp);
+    let (tr, tg, tb, ta) = g.tint.to_srgba_unmultiplied().into();
+    let rgb = Color32::from_rgb(tr, tg, tb);
+    let fill = if rgb == Color32::WHITE || rgb == chrome() {
+        // The neutral tints run 16–46 on dark glass and 150–172 on light: about the same veil.
+        veil((ta as f32 * if is_light() { 0.11 } else { 0.75 }) as u8)
+    } else {
+        g.tint
+    };
+    let mut out = Vec::with_capacity(2);
+    if fill.a() > 0 {
+        push(&mut out, Shape::mesh(fan(&pts, rect.center(), ppp, |_| fill)));
+    }
+    if contrast() {
+        push(&mut out, PathShape::closed_line(pts, PathStroke { width: 1.0, color: ColorMode::Solid(rgba(ink(), 90)), kind: StrokeKind::Inside }));
+    }
+    out
 }
 
 /// The shapes of a glass surface, for places that paint without a `Painter` (popup backings).
@@ -409,12 +479,16 @@ pub fn glass_shapes(ppp: f32, rect: Rect, g: Glass) -> Vec<Shape> {
         let shadow = Shadow { offset: [0, 12], blur: 40, spread: 0, color: Color32::from_black_alpha(if is_light() { 34 } else { 70 }) };
         push(&mut out, shadow.as_shape(rect, CornerRadius::same(r.min(255.0) as u8)));
     }
-    if g.blur > 0.0 && gpu() && !solid() {
-        push(&mut out, crate::blur::panel_callback(rect, r, g.blur, 16.0));
-    }
-
     let pts = rounded_points(rect, r, ppp);
     let (tr, tg, tb, ta) = g.tint.to_srgba_unmultiplied().into();
+    // On the GPU the shader draws the whole slab: lens, tint, rim light and depth.
+    if g.blur > 0.0 && gpu() && !solid() {
+        push(&mut out, crate::blur::panel_callback(rect, r, 16.0, lens_look(g)));
+        if contrast() {
+            plain(&mut out, rect, ppp, pts, g.tint);
+        }
+        return out;
+    }
     if solid() || contrast() {
         plain(&mut out, rect, ppp, pts, g.tint);
         return out;
@@ -471,6 +545,19 @@ pub fn glass_shapes(ppp: f32, rect: Rect, g: Glass) -> Vec<Shape> {
     out
 }
 
+/// What the shader gets for a frosted glass surface.
+fn lens_look(g: Glass) -> crate::blur::Look {
+    let (tr, tg, tb, ta) = g.tint.to_srgba_unmultiplied().into();
+    // A neutral tint (white, the chrome tone) used to be the frosting that kept text readable;
+    // the shader now leans the glass away from what's under it, so the tint only colours it.
+    let rgb = Color32::from_rgb(tr, tg, tb);
+    let neutral = rgb == Color32::WHITE || rgb == chrome();
+    let a = if neutral { ta as f32 * 0.45 } else { ta as f32 };
+    // "Increase contrast" draws its denser tint over the glass below.
+    let tint = if contrast() { Color32::TRANSPARENT } else { Color32::from_rgba_unmultiplied(tr, tg, tb, a as u8) };
+    crate::blur::Look { opacity: g.blur, clear: g.clear, light: is_light(), tint, adapt: if contrast() { 1.0 } else { 0.85 }, edge: 0.0 }
+}
+
 fn push(out: &mut Vec<Shape>, s: impl Into<Shape>) {
     out.push(s.into());
 }
@@ -500,20 +587,30 @@ pub fn glass_popups(ctx: &egui::Context) {
     let fill = ctx.global_style().visuals.window_fill;
     let ppp = ctx.pixels_per_point();
     let layers: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip)).collect());
-    ctx.graphics_mut(|g| {
-        for layer in layers {
-            let Some(list) = g.get_mut(layer) else { continue };
+    for layer in layers {
+        // A popup still growing (`motion::popups`) is scaled at paint time; the lens must know.
+        let tf = ctx.layer_transform_to_global(layer);
+        ctx.graphics_mut(|g| {
+            let Some(list) = g.get_mut(layer) else { return };
             // The frame is reserved first, before the popup's content.
             for k in 0..list.next_idx().0.min(3) {
                 list.mutate_shape(egui::layers::ShapeIdx(k), |cs| {
                     if let Some((rect, r)) = popup_frame(&cs.shape, fill) {
                         let g = Glass::tinted(r, chrome(), if is_light() { 225 } else { 215 }).frosted(1.0).with_shadow();
-                        cs.shape = Shape::Vec(glass_shapes(ppp, rect, g));
+                        let mut shapes = glass_shapes(ppp, rect, g);
+                        if let Some(tf) = tf {
+                            for s in &mut shapes {
+                                if matches!(s, Shape::Callback(_)) {
+                                    *s = crate::blur::panel_callback(tf * rect, r * tf.scaling, 16.0, lens_look(g)).into();
+                                }
+                            }
+                        }
+                        cs.shape = Shape::Vec(shapes);
                     }
                 });
             }
-        }
-    });
+        });
+    }
 }
 
 /// An egui popup frame: a rectangle with the window fill, maybe after its shadow.
@@ -577,8 +674,18 @@ pub fn tone_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt:
     resp
 }
 
+/// A round button floating straight over the chat content: Apple's clear glass, which only softens
+/// what's under it.
+pub fn clear_icon_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, icon: Icon) -> Response {
+    button_glass(ui, rect, id, Label::Icon(icon), false, true, true)
+}
+
 /// Glass button with hover and press animation.
 pub fn button_with(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: Label<'_>, accent: bool, enabled: bool) -> Response {
+    button_glass(ui, rect, id, label, accent, enabled, false)
+}
+
+fn button_glass(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: Label<'_>, accent: bool, enabled: bool, clear: bool) -> Response {
     let resp = ui.interact(rect, ui.scope_id().with(id), if enabled { Sense::click() } else { Sense::hover() });
     // Screen readers: icon-only buttons are named after their icon; a tooltip adds the details.
     let name = match &label {
@@ -599,7 +706,7 @@ pub fn button_with(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt:
         let base = if is_light() { 150.0 } else { 24.0 };
         Glass::tinted(rect.height() / 2.0, Color32::WHITE, (base + hover * 22.0) as u8).frosted(1.0)
     };
-    glass(ui.painter(), rect, g);
+    glass(ui.painter(), rect, if clear { g.clear() } else { g });
     // Text on the accent button is always light: the blue background is dark in both themes.
     let color = match (enabled, accent) {
         (true, true) => ON_DARK,
