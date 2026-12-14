@@ -22,6 +22,10 @@ const SIDE_PX: f32 = 480.0;
 const FRESH_SECS: i64 = 600;
 /// Effects played at once.
 const MAX_PLAYING: usize = 3;
+/// The id a preview plays under; no message has it.
+const PREVIEW: i32 = i32::MIN;
+const CELL: f32 = 34.0;
+const PER_ROW: usize = 6;
 
 #[derive(Default)]
 pub(super) struct Effects {
@@ -35,6 +39,8 @@ pub(super) struct Effects {
     replay: Option<(PeerId, i32)>,
     playing: Vec<Play>,
     shelf: Shelf,
+    /// The effect being previewed from the send menu or box (hovered), so it plays once per hover.
+    previewed: Option<i64>,
 }
 
 /// What bubbles see: the emoji of each effect, and where badges were drawn this frame.
@@ -97,12 +103,21 @@ pub(super) fn drawn(ctx: &egui::Context, m: &Msg, badge: Rect) {
     }
 }
 
-/// The effects row on top of the send button's menu; premium ones carry a star.
-pub(super) fn strip(ui: &mut Ui, list: &[Effect], premium: bool) -> Option<i64> {
-    const CELL: f32 = 34.0;
+fn preview_slot() -> egui::Id {
+    egui::Id::unique("effects-preview")
+}
+
+/// Height the effects strip takes, for boxes that size themselves.
+pub(super) fn strip_height(n: usize) -> f32 {
+    if n == 0 { 0.0 } else { 22.0 + n.div_ceil(PER_ROW) as f32 * (CELL + 4.0) }
+}
+
+/// The effects row of the send button's menu and the "Send files" box; premium ones carry a star,
+/// the picked one a ring. Hovering one previews it over the chat.
+pub(super) fn strip(ui: &mut Ui, list: &[Effect], premium: bool, selected: Option<i64>) -> Option<i64> {
     let mut picked = None;
     ui.label(egui::RichText::new(l!("Надіслати з ефектом", "Send with effect")).color(ink_dim()).size(12.5));
-    let per_row = 6;
+    let per_row = PER_ROW;
     for row in list.chunks(per_row) {
         let (r, _) = ui.allocate_exact_size(vec2(CELL * per_row as f32, CELL), Sense::hover());
         for (k, e) in row.iter().enumerate() {
@@ -110,6 +125,10 @@ pub(super) fn strip(ui: &mut Ui, list: &[Effect], premium: bool) -> Option<i64> 
             let resp = ui.interact(cell, ui.scope_id().with(("effect", e.id)), Sense::click());
             if resp.hovered() {
                 ui.painter().rect_filled(cell.shrink(1.0), CELL / 2.0, glass::veil(24));
+                ui.ctx().data_mut(|d| d.insert_temp(preview_slot(), e.id));
+            }
+            if selected == Some(e.id) {
+                ui.painter().circle_stroke(cell.center(), CELL / 2.0 - 1.0, egui::Stroke::new(1.5, glass::chat_accent()));
             }
             ui.painter().text(cell.center(), Align2::CENTER_CENTER, &e.emoji, FontId::proportional(20.0), ink());
             if e.premium && !premium {
@@ -271,10 +290,28 @@ impl App {
             }
             self.effects.playing.push(Play::start(peer, d.id, path, side));
         }
+        // A preview plays from where our next message would appear.
+        let hovered = ctx.data_mut(|d| d.remove_temp::<i64>(preview_slot()));
+        if hovered != self.effects.previewed {
+            self.effects.previewed = hovered;
+            self.effects.playing.retain(|p| p.id != PREVIEW);
+            if let (Some(id), false) = (hovered, self.settings.reduce_motion) {
+                match self.effects.files.get(&id).cloned() {
+                    Some(path) => self.effects.playing.push(Play::start(peer, PREVIEW, path, side)),
+                    None => self.effects.previewed = None,
+                }
+            }
+        }
+        let mut drawn = drawn;
+        if let Some(effect) = self.effects.previewed {
+            drawn.push(Drawn { peer, id: PREVIEW, effect, badge: Rect::from_center_size(pos2(clip.right() - 40.0, clip.bottom() - 60.0), vec2(1.0, 1.0)), out: true });
+        }
         let p = ui.painter().with_clip_rect(clip);
+        let over = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("effect-preview"))).with_clip_rect(clip);
         for play in &mut self.effects.playing {
             play.advance(&ctx, now);
             let (Some(tex), Some(d)) = (&play.tex, drawn.iter().find(|d| (d.peer, d.id) == (play.peer, play.id))) else { continue };
+            let p = if play.id == PREVIEW { &over } else { &p };
             // The animation flies out from the badge across the chat: leftwards from our messages
             // on the right, mirrored for incoming ones on the left.
             let s = SIDE_PT;
