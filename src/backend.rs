@@ -160,6 +160,8 @@ mod aicompose;
 pub use aicompose::{AiMode, AiTone, AiToneKey};
 mod factcheck;
 pub use factcheck::{FACT_CHECK_BATCH, FactCheck};
+mod widgets;
+pub use widgets::{DEFAULT_PERIOD as WIDGET_PERIOD, WidgetInfo};
 pub use namecolor::{ColorOption, ProfileCover, StatusLook, default_color};
 mod report;
 pub use report::ReportStep;
@@ -652,6 +654,10 @@ pub enum Cmd {
     LoadFactCheckRights,
     /// Add or change a message's fact check (markup); an empty text removes it.
     EditFactCheck { peer: PeerId, id: i32, text: String },
+    /// A widget asks its bot (`messages.getBotWidgetQueryAnswer`); `req` pairs it with `Ev::WidgetAnswer`.
+    WidgetQuery { peer: PeerId, id: i32, req: u32, data: String },
+    /// Poll a shared widget's shared state; `hash` of the one we have (0 at first). `Ev::WidgetPublicData`.
+    WidgetPublicData { peer: PeerId, id: i32, hash: i64 },
     /// Whether the chat's full info lets us offer whole-chat translation; answered with `Ev::TranslationOffer`.
     LoadTranslationOffer(PeerId),
     /// Translate several messages at once (whole-chat translation), at most `TRANSLATE_BATCH` ids.
@@ -1138,6 +1144,12 @@ pub enum Ev {
     GameScores { peer: PeerId, id: i32, result: Result<Vec<GameScore>, String> },
     /// Fact checks by message id, from `messages.getFactCheck`.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
+    /// The bot changed a widget's state (`updateMessageWidgetData`): `None` keeps a field, `""` clears it.
+    WidgetData { peer: PeerId, id: i32, public: Option<String>, public_hash: Option<i64>, chat: Option<String> },
+    /// The bot's answer to a widget's request, or the server's error name.
+    WidgetAnswer { peer: PeerId, id: i32, req: u32, result: Result<Option<String>, String> },
+    /// A polled shared state: `data` is (hash, text) when it changed; `period` is when to ask again (s).
+    WidgetPublicData { peer: PeerId, id: i32, data: Option<(i64, String)>, period: i32 },
     /// Someone's tag in a group changed, ours or live; `name` finds their messages (they carry no sender id).
     MemberTag { chat: PeerId, user: PeerId, name: String, tag: String },
     /// We may add fact checks to channel posts, up to `limit` characters.
@@ -1573,6 +1585,7 @@ impl Worker {
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
             cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
             cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. }) => self.factcheck_cmd(cmd).await,
+            cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => self.widgets_cmd(cmd).await,
             cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TogglePeerTranslations { .. }) => self.translate_cmd(cmd).await,
             cmd @ (Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::StopPoll { .. }) => self.polls_cmd(cmd).await,
             cmd @ (Cmd::SendTodo { .. } | Cmd::ToggleTodo { .. } | Cmd::AppendTodo { .. }) => self.todo_cmd(cmd).await,

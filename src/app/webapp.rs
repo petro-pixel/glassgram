@@ -43,7 +43,7 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Our theme in Telegram's `theme_params` keys, so the page matches the client.
-fn theme_json() -> String {
+pub(super) fn theme_json() -> String {
     let bg = glass::chrome();
     serde_json::json!({
         "bg_color": hex(bg),
@@ -64,13 +64,52 @@ fn theme_json() -> String {
     .to_string()
 }
 
+/// A running WebView process (`glassgram --webview`) and its pipes.
+pub(super) struct View {
+    pub child: Child,
+    pub stdin: ChildStdin,
+    /// Bridge calls the page sent out, read on a thread of their own.
+    pub rx: mpsc::Receiver<FromView>,
+}
+
+/// Strings for the window's own controls, in the interface language.
+pub(super) fn view_strings() -> Strings {
+    Strings { back: l!("Назад", "Back").into(), ok: "OK".into(), cancel: l!("Скасувати", "Cancel").into(), close: l!("Закрити", "Close").into() }
+}
+
+/// Starts the WebView process with `open`; mini apps and widgets both live in one.
+pub(super) fn spawn_view(ctx: &egui::Context, open: &Open) -> Result<View, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe).arg("--webview").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { return Err("no pipes".into()) };
+    let line = serde_json::to_string(open).map_err(|e| e.to_string())? + "\n";
+    stdin.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+    let (tx, rx) = mpsc::channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            if let Ok(call) = serde_json::from_str::<FromView>(&line) {
+                let _ = tx.send(call);
+                ctx.request_repaint();
+            }
+        }
+    });
+    Ok(View { child, stdin, rx })
+}
+
+/// One JSON line to the WebView process; a closed window just doesn't read it.
+pub(super) fn send_view(stdin: &mut ChildStdin, msg: &ToView) {
+    if let Ok(mut line) = serde_json::to_string(msg) {
+        line.push('\n');
+        let _ = stdin.write_all(line.as_bytes());
+        let _ = stdin.flush();
+    }
+}
+
 impl WebAppWin {
     fn send(&mut self, msg: &ToView) {
-        if let Ok(mut line) = serde_json::to_string(msg) {
-            line.push('\n');
-            let _ = self.stdin.write_all(line.as_bytes());
-            let _ = self.stdin.flush();
-        }
+        send_view(&mut self.stdin, msg);
     }
 
     fn event(&mut self, kind: &str, data: serde_json::Value) {
@@ -131,31 +170,16 @@ impl App {
     }
 
     fn spawn_web_app(&self, opened: WebAppOpened, button_text: String) -> Result<WebAppWin, String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let mut child = Command::new(exe).arg("--webview").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else { return Err("no pipes".into()) };
         let title = self.chats.iter().find(|c| c.id == opened.bot).map_or_else(|| l!("Міні-застосунок", "Mini app").to_owned(), |c| c.title.clone());
-        let strings = Strings { back: l!("Назад", "Back").into(), ok: "OK".into(), cancel: l!("Скасувати", "Cancel").into(), close: l!("Закрити", "Close").into() };
-        let open = Open { url: opened.url.clone(), title, theme: theme_json(), strings };
-        let line = serde_json::to_string(&open).map_err(|e| e.to_string())? + "\n";
-        stdin.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
-        let (tx, rx) = mpsc::channel();
-        let ctx = self.ctx.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                if let Ok(call) = serde_json::from_str::<FromView>(&line) {
-                    let _ = tx.send(call);
-                    ctx.request_repaint();
-                }
-            }
-        });
+        let open = Open { url: opened.url.clone(), title, theme: theme_json(), strings: view_strings(), widget: None };
+        let View { child, stdin, rx } = spawn_view(&self.ctx, &open)?;
         let now = self.ctx.input(|i| i.time);
         Ok(WebAppWin { opened, button_text, child, stdin, rx, prolonged_at: now })
     }
 
     /// Bridge calls from the windows, session upkeep and closed windows; every frame.
     pub(super) fn poll_web_apps(&mut self) {
+        self.poll_widgets();
         if self.web_apps.is_empty() {
             return;
         }
@@ -302,12 +326,13 @@ impl App {
         });
     }
 
-    /// Close every mini app window (logout, account switch, quit).
+    /// Close every mini app and widget window (logout, account switch, quit).
     pub(super) fn close_web_apps(&mut self) {
         for w in &mut self.web_apps {
             w.send(&ToView::Close);
             let _ = w.child.kill();
         }
         self.web_apps.clear();
+        self.widgets.close_all();
     }
 }

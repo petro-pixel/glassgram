@@ -132,6 +132,7 @@ mod communities_list;
 mod links;
 mod botbuttons;
 mod factcheck;
+mod widgets;
 mod member_tags;
 mod instant_view;
 mod videoplayer;
@@ -285,6 +286,8 @@ enum Action {
     GameScores(i32),
     /// Add or change a channel post's fact check (checkers only).
     FactCheck(i32),
+    /// Open the message's HTML widget in its own window.
+    Widget(i32),
 }
 
 /// What is being scheduled: a draft from the input field or an already scheduled message (time change).
@@ -668,6 +671,7 @@ pub struct App {
     ephemeral: ephemeral::Ephemeral,
     communities: communities::Communities,
     fact_checks: factcheck::FactChecks,
+    widgets: widgets::Widgets,
     member_tags: member_tags::MemberTags,
     instant_view: instant_view::InstantView,
     edit_media: editmedia::EditMedia,
@@ -982,6 +986,7 @@ impl App {
             ephemeral: ephemeral::Ephemeral::default(),
             communities: communities::Communities::default(),
             fact_checks: factcheck::FactChecks::default(),
+            widgets: widgets::Widgets::default(),
             member_tags: member_tags::MemberTags::default(),
             instant_view: instant_view::InstantView::default(),
             edit_media: editmedia::EditMedia::default(),
@@ -1284,6 +1289,7 @@ impl App {
             Ev::EphemeralGone { peer, ids } => self.on_ephemeral_gone(peer, ids),
             Ev::MemberTag { chat, user, name, tag } => self.on_member_tag(chat, user, &name, tag),
             Ev::FactChecks { peer, checks } => self.on_fact_checks(peer, checks),
+            ev @ (Ev::WidgetData { .. } | Ev::WidgetAnswer { .. } | Ev::WidgetPublicData { .. }) => self.widget_event(ev),
             Ev::FactCheckRights { can_edit, limit } => self.on_fact_check_rights(can_edit, limit),
             Ev::InstantView { url, result } => self.on_instant_view(url, result),
             ev @ (Ev::TranslationOffer { .. } | Ev::TranslatedMany { .. }) => self.chat_translate_event(ev),
@@ -1623,7 +1629,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::GiftCode(_) | Action::FactCheck(_) | Action::GameScores(_) => {}
+            Action::RichMessage(_) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::GiftCode(_) | Action::FactCheck(_) | Action::GameScores(_) | Action::Widget(_) => {}
         }
     }
 

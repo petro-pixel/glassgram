@@ -41,6 +41,8 @@ enum Op {
     Reactions { peer: PeerId, id: i32, reactions: Vec<Reaction> },
     /// Fetched fact checks: the next launch shows them before asking again.
     FactChecks { peer: PeerId, checks: Vec<(i32, FactCheck)> },
+    /// A widget's new state from its bot.
+    Widget { peer: PeerId, id: i32, public: Option<String>, public_hash: Option<i64>, chat: Option<String> },
     /// A finished transcription: it stays with the message.
     Transcript { peer: PeerId, id: i32, saved: SavedTranscript },
     /// Our thumb under a transcription.
@@ -128,6 +130,7 @@ impl Cache {
             Ev::Deleted { ids, peer } => Op::Delete { peer: *peer, ids: ids.clone() },
             Ev::Reactions { peer, id, reactions, .. } => Op::Reactions { peer: *peer, id: *id, reactions: reactions.clone() },
             Ev::FactChecks { peer, checks } if !checks.is_empty() => Op::FactChecks { peer: *peer, checks: checks.clone() },
+            Ev::WidgetData { peer, id, public, public_hash, chat } => Op::Widget { peer: *peer, id: *id, public: public.clone(), public_hash: *public_hash, chat: chat.clone() },
             Ev::Transcribed { peer, id, result: Ok(t) } if !t.pending && !t.text.is_empty() => Op::Transcript { peer: *peer, id: *id, saved: SavedTranscript { text: t.text.clone(), id: t.id, rated: None } },
             _ => return,
         };
@@ -225,6 +228,14 @@ async fn apply(conn: &Connection, op: Op) -> Result<(), libsql::Error> {
                 // An empty one was removed: the message no longer has a fact check.
                 patch(conn, peer, id, |m| m.factcheck = (!check.text.is_empty()).then_some(check)).await?;
             }
+        }
+        Op::Widget { peer, id, public, public_hash, chat } => {
+            patch(conn, peer, id, |m| {
+                if let Some(w) = &mut m.widget {
+                    w.apply(public, public_hash, chat);
+                }
+            })
+            .await?
         }
         Op::Transcript { peer, id, saved } => {
             // Kept apart from the messages: fetching a message again replaces its row.
