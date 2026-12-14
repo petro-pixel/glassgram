@@ -11,20 +11,28 @@ sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: glassgram
 finish-args:
+  # MTProto to Telegram's servers, link previews and downloads.
   - --share=network
+  # X11 shared memory (MIT-SHM) for the fallback X11 window.
   - --share=ipc
   - --socket=wayland
+  # Only where there is no Wayland session.
   - --socket=fallback-x11
-  # The GPU for wgpu and the webcam (/dev/video*) for video messages.
+  # The GPU for wgpu, and the webcam (/dev/video*) for video messages: ffmpeg reads the camera
+  # through V4L2, and the camera portal only hands out a PipeWire stream ffmpeg can't open.
   - --device=all
+  # Playback (ffplay) and voice messages.
   - --socket=pulseaudio
   # The microphone through pw-record (camera::Mic).
   - --filesystem=xdg-run/pipewire-0
+  # Received files are saved here and opened from here (OpenURI portal).
   - --filesystem=xdg-download
+  # The tray icon (ksni, StatusNotifierItem); there is no portal for it.
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --talk-name=org.freedesktop.Notifications
-  # The unread badge on the dock icon (Unity LauncherEntry, badge.rs).
+  # The unread badge on the dock icon (Unity LauncherEntry, badge.rs); no portal for it either.
   - --talk-name=com.canonical.Unity
+  # Notifications (org.freedesktop.portal.Notification), opening files and links (OpenURI) and
+  # the file chooser need no permission: they are portals (platform/portal.rs, rfd).
 modules:
   # H.264 for video messages.
   - name: x264

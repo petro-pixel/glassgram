@@ -224,7 +224,7 @@ Glassgram у трей; вийти — через меню іконки в тре
 | `src/camera.rs` | Запис відеоповідомлень: камера + мікрофон → MP4, кругле прев'ю; мікрофон для всіх записів (`Mic`) |
 | `src/recorder.rs` | Запис голосових через `ffmpeg`, рівень і хвильова форма |
 | `src/export.rs` | Запис історії чату й експорту акаунта в HTML і JSON |
-| `src/platform.rs` | Усе, що відрізняється між Linux, Windows і macOS: теки, ffmpeg/ffplay, сповіщення; безпечне відкриття посилань (`open_url`) і отриманих файлів (`open_file`, `safe_file_name`), приватні тимчасові файли |
+| `src/platform.rs`, `src/platform/portal.rs` | Усе, що відрізняється між Linux, Windows і macOS: теки, ffmpeg/ffplay, сповіщення; безпечне відкриття посилань (`open_url`) і отриманих файлів (`open_file`, `safe_file_name`), приватні тимчасові файли; у Flatpak сповіщення й відкриття йдуть через XDG-портали |
 | `src/settings.rs` | Налаштування та їх збереження |
 | `src/lock.rs` | Локальний пароль (сіль + SHA-256) |
 | `src/tray.rs`, `src/logo.rs`, `src/badge.rs` | Іконка в треї (`ksni` на Linux, `tray-icon` на Windows і macOS), логотип програми та лічильник непрочитаних на іконці в панелі задач чи доку |
