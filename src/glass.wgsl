@@ -111,7 +111,7 @@ struct PanelU {
     light: f32,           // 1 in the light theme (dark text)
     tint: vec4<f32>,      // straight alpha
     adapt: f32,
-    _p0: f32,
+    edge: f32,            // a scroll edge: 1 fades out downward, -1 upward, 0 a panel
     _p1: f32,
     _p2: f32,
 };
@@ -164,6 +164,18 @@ fn fs_panel(in: PanelOut) -> @location(0) vec4<f32> {
     let mask = clamp(0.5 - d, 0.0, 1.0);
     if (mask <= 0.0) {
         discard;
+    }
+
+    // A scroll edge: no slab, just the frost under the floating bars, fading out toward the content,
+    // so what scrolls under them softens instead of meeting a hard line.
+    if (panel.edge != 0.0) {
+        let uv = p / panel.screen;
+        let soft = mix(textureSample(mid_tex, mid_smp, uv).rgb, textureSample(blur_tex, blur_smp, uv).rgb, 0.6);
+        let t = clamp((p.y - panel.rect.y) / max(panel.rect.w - panel.rect.y, 1.0), 0.0, 1.0);
+        let f = select(t, 1.0 - t, panel.edge > 0.0);
+        let ea = f * f * (3.0 - 2.0 * f) * panel.opacity * mask;
+        let ec = mix(soft, panel.tint.rgb, panel.tint.a);
+        return vec4<f32>(ec * ea, ea);
     }
 
     // Normal to the rounded rectangle's edge.

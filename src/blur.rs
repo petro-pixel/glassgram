@@ -62,7 +62,9 @@ struct PanelU {
     tint: [f32; 4],
     /// How hard the glass keeps text legible over what's under it ("Increase contrast" raises it).
     adapt: f32,
-    _pad: [f32; 3],
+    /// A scroll edge rather than a panel: 1 fades out downward, -1 upward.
+    edge: f32,
+    _pad: [f32; 2],
 }
 
 /// How a glass panel looks: what `glass.rs` hands the shader.
@@ -74,6 +76,8 @@ pub struct Look {
     pub light: bool,
     pub tint: egui::Color32,
     pub adapt: f32,
+    /// Not a slab but a scroll edge fading out downward (1) or upward (-1); 0 for a panel.
+    pub edge: f32,
 }
 
 #[repr(C)]
@@ -693,7 +697,8 @@ impl CallbackTrait for PanelCallback {
             // Gamma space, like every colour in the shader.
             tint: self.look.tint.to_srgba_unmultiplied().map(|c| c as f32 / 255.0),
             adapt: self.look.adapt,
-            _pad: [0.0; 3],
+            edge: self.look.edge,
+            _pad: [0.0; 2],
         };
         queue.write_buffer(&gpu.panel_ubuf, idx as u64 * PANEL_STRIDE, bytemuck::bytes_of(&u));
         self.idx.store(idx, Ordering::Relaxed);
