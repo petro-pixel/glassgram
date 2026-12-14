@@ -4,6 +4,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+#[cfg(target_os = "linux")]
+mod portal;
+
 /// Session, cache and settings: `~/.local/share/glassgram` (or `$XDG_DATA_HOME`) on Linux,
 /// `%APPDATA%\glassgram` on Windows, `~/Library/Application Support/glassgram` on macOS.
 pub fn data_dir() -> PathBuf {
@@ -19,6 +22,10 @@ pub fn download_dir() -> PathBuf {
 /// Never pass it anything that came from the network: links go through [`open_url`], received
 /// files through [`open_file`].
 pub fn open(target: impl AsRef<std::ffi::OsStr>) {
+    #[cfg(target_os = "linux")]
+    if portal::sandboxed() {
+        return portal::open_path(std::path::Path::new(target.as_ref()), false);
+    }
     let _ = open::that_detached(target);
 }
 
@@ -57,6 +64,11 @@ pub fn safe_url(url: &str) -> bool {
 /// Opens a link from the network in the browser (or mail client); returns `false` if it was refused.
 pub fn open_url(url: &str) -> bool {
     let ok = safe_url(url);
+    #[cfg(target_os = "linux")]
+    if ok && portal::sandboxed() {
+        portal::open_uri(url);
+        return true;
+    }
     if ok {
         let _ = open::that_detached(url);
     }
@@ -81,12 +93,17 @@ pub fn open_file(path: &std::path::Path) -> bool {
         reveal(path);
         return false;
     }
-    let _ = open::that_detached(path);
+    run_file(path);
     true
 }
 
 /// Shows the folder a file is in.
 pub fn reveal(path: &std::path::Path) {
+    // The portal opens the folder with the file selected; it needs the file itself.
+    #[cfg(target_os = "linux")]
+    if portal::sandboxed() {
+        return portal::open_path(path, true);
+    }
     if let Some(dir) = path.parent() {
         let _ = open::that_detached(dir);
     }
@@ -94,6 +111,10 @@ pub fn reveal(path: &std::path::Path) {
 
 /// Opens a received file even if it is a program: only after the user said so.
 pub fn run_file(path: &std::path::Path) {
+    #[cfg(target_os = "linux")]
+    if portal::sandboxed() {
+        return portal::open_path(path, false);
+    }
     let _ = open::that_detached(path);
 }
 
@@ -146,12 +167,17 @@ pub fn has_tool(name: &str) -> bool {
     tool(name).arg("-version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
-/// System notification (D-Bus on Linux, toast on Windows, Notification Center on macOS).
+/// System notification (D-Bus on Linux — the notification portal inside Flatpak —, toast on Windows,
+/// Notification Center on macOS).
 /// Shown from a short-lived thread: the call may take a moment and the UI must not wait.
 pub fn notify(title: &str, body: &str) {
     let title = title.to_owned();
     let body: String = body.chars().take(180).collect();
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        if portal::sandboxed() && portal::notify(0, &title, &body, &[]).is_some() {
+            return;
+        }
         let mut n = notify_rust::Notification::new();
         n.appname("Glassgram").summary(&title).body(&body);
         #[cfg(target_os = "linux")]
@@ -166,6 +192,7 @@ pub fn notify(title: &str, body: &str) {
 /// one takes its place, and that one's waiting thread keeps delivering the actions. `on_shown`
 /// gets the new id.
 ///
+/// Inside Flatpak it goes through the notification portal, with our own ids.
 /// Buttons work on Linux (D-Bus) and Windows (toasts); replacing only on Linux. macOS shows a plain
 /// notification: its legacy notification API re-sends the notification to wait for a click.
 pub fn notify_actions(
@@ -179,6 +206,13 @@ pub fn notify_actions(
     let title = title.to_owned();
     let body: String = body.chars().take(180).collect();
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        if portal::sandboxed()
+            && let Some(id) = portal::notify(replace, &title, &body, &actions)
+        {
+            portal::on_action(id, on_action);
+            return on_shown(id);
+        }
         let mut n = notify_rust::Notification::new();
         n.appname("Glassgram").summary(&title).body(&body);
         #[cfg(all(unix, not(target_os = "macos")))]
