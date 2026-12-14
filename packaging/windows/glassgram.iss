@@ -61,5 +61,13 @@ Name: "{autodesktop}\Glassgram"; Filename: "{app}\glassgram.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\glassgram.exe"; Description: "{cm:LaunchProgram,Glassgram}"; Flags: nowait postinstall skipifsilent
+; The in-app update runs us with /VERYSILENT /RESTART=1: start the new version once installed.
+Filename: "{app}\glassgram.exe"; Flags: nowait runasoriginaluser; Check: RestartAfterUpdate
+
+[Code]
+function RestartAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:RESTART|0}') = '1';
+end;
 
 ; The session and settings in %APPDATA%\glassgram stay after uninstalling, as with Telegram Desktop.

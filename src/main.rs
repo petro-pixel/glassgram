@@ -27,6 +27,7 @@ mod player;
 #[cfg(test)]
 mod progress;
 mod recorder;
+mod selfupdate;
 mod settings;
 mod spell;
 mod tray;

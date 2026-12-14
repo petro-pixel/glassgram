@@ -590,7 +590,8 @@ impl App {
     pub(super) fn sidebar(&mut self, ui: &mut Ui, rect: Rect) {
         glass::glass(ui.painter(), rect, Glass::panel(28.0));
         let p = ui.painter().clone();
-        let inner = rect.shrink(14.0);
+        // "Version X is out" takes the bottom of the list, as Telegram Desktop's "Update Telegram".
+        let inner = self.update_bar(ui, rect.shrink(14.0));
 
         p.text(inner.left_top() + vec2(6.0, 2.0), Align2::LEFT_TOP, l!("Чати", "Chats"), FontId::proportional(24.0), ink());
         if !self.me.is_empty() {

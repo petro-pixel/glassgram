@@ -185,11 +185,15 @@ pub struct Settings {
     pub music_speed: f32,
     /// Loudness of the player, 0..1.
     pub volume: f32,
+    /// Ask GitHub for a newer release on start and once a day (`app/updates.rs`).
+    pub update_check: bool,
+    /// A release version the user chose to skip; not offered again.
+    pub skip_version: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None, voice_speed: 1.0, music_speed: 1.0, volume: 1.0 }
+        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None, voice_speed: 1.0, music_speed: 1.0, volume: 1.0, update_check: true, skip_version: String::new() }
     }
 }
 
@@ -253,6 +257,8 @@ impl Settings {
                 "voice_speed" => s.voice_speed = speed(v),
                 "music_speed" => s.music_speed = speed(v),
                 "volume" => s.volume = v.parse().unwrap_or(1.0f32).clamp(0.0, 1.0),
+                "update_check" => s.update_check = flag,
+                "skip_version" => s.skip_version = v.to_owned(),
                 "spell_langs" => s.spell_langs = Some(v.split_whitespace().map(str::to_owned).collect()),
                 "density" => {
                     s.density = match v {
@@ -276,7 +282,7 @@ impl Settings {
         let _ = std::fs::create_dir_all(&dir);
         let b = |v: bool| if v { "1" } else { "0" };
         let text = format!(
-            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\nvoice_speed={}\nmusic_speed={}\nvolume={}\n{}",
+            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\nvoice_speed={}\nmusic_speed={}\nvolume={}\nupdate_check={}\nskip_version={}\n{}",
             self.lang.code(),
             match self.theme {
                 Theme::System => "system",
@@ -313,6 +319,8 @@ impl Settings {
             self.voice_speed,
             self.music_speed,
             self.volume,
+            b(self.update_check),
+            self.skip_version,
             self.spell_langs.as_ref().map(|l| format!("spell_langs={}\n", l.join(" "))).unwrap_or_default()
         );
         // Holds the local passcode hash, so owner-only.
