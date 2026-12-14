@@ -18,6 +18,8 @@ pub(super) struct Calls {
     loading: bool,
     /// The server has older calls.
     more: bool,
+    /// The "Missed" tab: only calls we didn't answer.
+    missed: bool,
     /// A row waiting for the delete confirmation: its calls, the person, "for them too".
     delete: Option<(Vec<(PeerId, i32)>, String, bool)>,
 }
@@ -48,8 +50,35 @@ impl App {
     /// Opens the box with a fresh first page.
     pub(super) fn open_calls(&mut self) {
         self.calls.open = true;
+        self.calls_reload();
+    }
+
+    /// The first page again, for the tab now chosen.
+    fn calls_reload(&mut self) {
         self.calls.loading = true;
-        self.send(Cmd::LoadCalls { offset_id: 0 });
+        self.calls.list.clear();
+        self.calls.more = false;
+        let missed = self.calls.missed;
+        self.send(Cmd::LoadCalls { offset_id: 0, missed });
+    }
+
+    /// A call that arrives while the box is open goes to its top (the Missed tab keeps missed ones only).
+    pub(super) fn calls_new_message(&mut self, m: &Msg) {
+        let Some(call) = m.call else { return };
+        let c = &self.calls;
+        if !c.open || c.list.iter().any(|h| h.msg.peer == m.peer && h.msg.id == m.id) {
+            return;
+        }
+        if c.missed && call.dir(m.out) != CallDir::Missed {
+            return;
+        }
+        let Some(chat) = self.chats.iter().find(|x| x.id == m.peer).map(|x| (x.title.clone(), x.kind)) else { return };
+        self.calls.list.insert(0, SearchHit { chat: chat.0, kind: chat.1, msg: m.clone() });
+    }
+
+    /// Messages deleted elsewhere leave the log too.
+    pub(super) fn calls_deleted(&mut self, ids: &[i32]) {
+        self.calls.list.retain(|h| !ids.contains(&h.msg.id));
     }
 
     pub(super) fn calls_event(&mut self, ev: Ev) {
@@ -96,7 +125,19 @@ impl App {
             self.calls = Calls::default();
             return;
         }
-        let body = Rect::from_min_max(pos2(inner.left() - 6.0, inner.top() + 40.0), pos2(inner.right() + 6.0, inner.bottom()));
+        // "All" and "Missed", as Telegram Desktop's tabs.
+        let mut tab = None;
+        for (i, (label, missed)) in [(l!("Усі", "All"), false), (l!("Пропущені", "Missed"), true)].into_iter().enumerate() {
+            let r = Rect::from_min_size(pos2(inner.left() + i as f32 * 108.0, inner.top() + 34.0), vec2(100.0, 32.0));
+            if glass::button(ui, r, ("calls-tab", i), label, self.calls.missed == missed, true).clicked() && self.calls.missed != missed {
+                tab = Some(missed);
+            }
+        }
+        if let Some(missed) = tab {
+            self.calls.missed = missed;
+            self.calls_reload();
+        }
+        let body = Rect::from_min_max(pos2(inner.left() - 6.0, inner.top() + 76.0), pos2(inner.right() + 6.0, inner.bottom()));
         let mut child = ui.new_child(UiBuilder::new().max_rect(body));
         child.set_clip_rect(body);
         let (mut open, mut delete, mut more) = (None, None, false);
@@ -112,7 +153,7 @@ impl App {
                     ui.vertical_centered(|ui| {
                         icons::draw(ui.painter(), Rect::from_center_size(ui.cursor().center_top() + vec2(0.0, 18.0), vec2(36.0, 36.0)), Icon::Phone, ink_dim());
                         ui.add_space(44.0);
-                        ui.label(egui::RichText::new(l!("Ви ще не дзвонили в Telegram.", "You haven't made any Telegram calls yet.")).color(ink_dim()).size(13.5));
+                        ui.label(egui::RichText::new(if calls.missed { l!("Пропущених дзвінків немає.", "No missed calls.") } else { l!("Ви ще не дзвонили в Telegram.", "You haven't made any Telegram calls yet.") }).color(ink_dim()).size(13.5));
                     });
                 }
             }
@@ -142,7 +183,8 @@ impl App {
         if more {
             let offset_id = self.calls.list.last().map_or(0, |h| h.msg.id);
             self.calls.loading = true;
-            self.send(Cmd::LoadCalls { offset_id });
+            let missed = self.calls.missed;
+            self.send(Cmd::LoadCalls { offset_id, missed });
         }
         if let Some((ids, name)) = delete {
             self.calls.delete = Some((ids, name, false));

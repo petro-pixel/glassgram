@@ -377,6 +377,7 @@ impl App {
             Action::RichMessage(id) => self.open_rich_message(peer, id),
             Action::Game(id) => self.send(Cmd::PlayGame { peer, id }),
             Action::Giveaway(id) => self.open_giveaway(peer, id),
+            Action::GiftCode(slug) => self.open_gift_code(slug),
             Action::GameScores(id) => self.open_game_scores(peer, id),
             Action::FactCheck(id) => self.open_fact_check(peer, id),
             a => return Some(a),
