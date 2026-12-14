@@ -570,7 +570,7 @@ impl App {
         let mut btn = |ui: &mut Ui, id: &str, icon: Icon, n: usize, hint: &str| {
             let r = Rect::from_center_size(pos2(x, y), vec2(JUMP_BTN, JUMP_BTN));
             y -= JUMP_BTN + 10.0;
-            let resp = glass::icon_button(ui, r, (id, peer), icon, false, true).on_hover_text(hint);
+            let resp = glass::clear_icon_button(ui, r, (id, peer), icon).on_hover_text(hint);
             if n > 0 {
                 badge(&p, ui, pos2(r.center().x, r.top()), n);
             }

@@ -1876,6 +1876,7 @@ impl eframe::App for App {
         self.toast_view(ui, now);
         self.update_title(ui);
         self.a11y_after(ui.ctx());
+        motion::popups(ui.ctx());
         glass::glass_popups(ui.ctx());
     }
 }
@@ -2186,7 +2187,9 @@ fn apply_theme(ctx: &egui::Context, light: bool) {
         let a = if glass::solid() { 255 } else if light { 245 } else { 235 };
         v.window_fill = if light { Color32::from_rgba_unmultiplied(250, 251, 255, a) } else { Color32::from_rgba_unmultiplied(24, 28, 60, a) };
         v.window_corner_radius = egui::CornerRadius::same(14);
-        v.menu_corner_radius = egui::CornerRadius::same(14);
+        // Menus are glass capsules (`glass::glass_popups`): rounder, with room around the rows.
+        v.menu_corner_radius = egui::CornerRadius::same(18);
+        style.spacing.menu_margin = egui::Margin::same(10);
         v.extreme_bg_color = Color32::TRANSPARENT;
         v.selection.bg_fill = rgba(ACCENT, 140);
         v.selection.stroke.color = ink();
