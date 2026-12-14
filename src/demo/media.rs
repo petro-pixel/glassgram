@@ -150,6 +150,8 @@ pub fn images() -> Vec<(ImgKey, ColorImage)> {
         (ImgKey::Photo(id, 74), sunset(420, 300)),
         (ImgKey::Photo(id, 75), sunset(400, 260)),
         (ImgKey::Photo(id, effects::VIEW_ONCE_PHOTO), sunset(380, 300)),
+        (ImgKey::Photo(id, effects::EFFECT_PHOTO), sunset(420, 280)),
+        (ImgKey::Photo(id, effects::TIMED_PHOTO), sunset(360, 300)),
         (ImgKey::Avatar(PeerId::user_unchecked(5)), sunset(96, 96)),
         (ImgKey::Photo(PeerId::user_unchecked(2), 5), sunset(480, 250)),
         (ImgKey::Photo(PeerId::user_unchecked(6), 50), sunset(480, 270)),

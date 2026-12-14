@@ -27,6 +27,8 @@ pub(super) struct SendBox {
     /// A private chat with someone else: a single photo or video may go "view once".
     private: bool,
     once: bool,
+    /// The message effect picked in the box (private chats), sent with the first message.
+    effect: Option<i64>,
     /// Previews by index in `paths`, decoded on a thread, and their blurred copies for the spoiler.
     thumbs: HashMap<usize, (TextureHandle, TextureHandle)>,
     tx: mpsc::Sender<(PathBuf, ColorImage)>,
@@ -242,7 +244,7 @@ impl App {
         let caption = if self.selected == Some(peer) { std::mem::take(&mut self.draft) } else { String::new() };
         let (tx, rx) = mpsc::channel();
         let private = self.chats.iter().any(|c| c.id == peer && c.kind == ChatKind::User);
-        let mut b = SendBox { peer, paths: Vec::new(), caption, compress: !as_file, spoiler: false, above: false, private, once: false, thumbs: HashMap::new(), tx, rx, focused: false, archive: false, folders: HashMap::new(), packing: None, editor: None, edits: HashMap::new(), temp: Vec::new() };
+        let mut b = SendBox { peer, paths: Vec::new(), caption, compress: !as_file, spoiler: false, above: false, private, once: false, effect: None, thumbs: HashMap::new(), tx, rx, focused: false, archive: false, folders: HashMap::new(), packing: None, editor: None, edits: HashMap::new(), temp: Vec::new() };
         b.add(&self.ctx, paths);
         self.send_box = Some(b);
     }
@@ -284,7 +286,7 @@ impl App {
         let once = b.once && b.can_view_once();
         let media = QueuedMedia::Files { paths, as_file: !compress, spoiler: b.spoiler && compress, above: b.above && compress, once };
         // Through the send queue: offline the files wait for the network, like text.
-        self.enqueue_media(b.peer, b.caption.trim().to_owned(), reply_to, media, false);
+        self.enqueue_media_fx(b.peer, b.caption.trim().to_owned(), reply_to, media, false, b.effect.filter(|_| b.private));
         // The queue keeps its own copy of the archives and edited photos.
         if let Some(p) = packed {
             p.cleanup();
@@ -294,6 +296,12 @@ impl App {
 
     pub(super) fn send_box_view(&mut self, ui: &mut Ui) {
         let mods = self.send_mods();
+        // Effects are for private chats; asking also loads the list.
+        let fx = match self.send_box.as_ref().map(|b| (b.peer, b.private)) {
+            Some((peer, true)) => self.send_effects(peer),
+            _ => Vec::new(),
+        };
+        let premium = self.profile.premium;
         let Some(b) = &mut self.send_box else { return };
         let done = b.packing.as_ref().and_then(|p| match p.rx.try_recv() {
             Ok(r) => Some(r),
@@ -348,7 +356,7 @@ impl App {
         let tile_rows = if tiles.len() == 1 { 1 } else { tiles.len().div_ceil(2) };
         let tile_h = if tiles.len() == 1 { TILE_H * 1.6 } else { TILE_H };
         let options = b.options();
-        let content = tile_rows as f32 * (tile_h + 6.0) + rows as f32 * (ROW_H + 4.0) + options as f32 * 26.0 + 60.0;
+        let content = tile_rows as f32 * (tile_h + 6.0) + rows as f32 * (ROW_H + 4.0) + options as f32 * 26.0 + effects::strip_height(fx.len()) + 60.0;
         let h = (content + 36.0 + 46.0 + 36.0).min(screen.height() - 60.0);
         let rect = Rect::from_center_size(screen.center(), vec2(w, h));
         glass::glass(ui.painter(), rect, Glass::panel(26.0).with_shadow());
@@ -364,6 +372,7 @@ impl App {
         child.set_clip_rect(body);
         let mut remove = None;
         let mut edit = None;
+        let mut premium_toast = false;
         let now = ui.input(|i| i.time);
         egui::ScrollArea::vertical().id_salt("send-box").auto_shrink(false).show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -436,7 +445,19 @@ impl App {
             if b.can_view_once() {
                 ui.checkbox(&mut b.once, l!("Одноразовий перегляд", "View once"));
             }
+            if !fx.is_empty() {
+                if let Some(id) = effects::strip(ui, &fx, premium, b.effect) {
+                    b.effect = if b.effect == Some(id) { None } else { Some(id) };
+                    if fx.iter().any(|e| e.id == id && e.premium) && !premium {
+                        b.effect = None;
+                        premium_toast = true;
+                    }
+                }
+            }
         });
+        if premium_toast {
+            self.toast = Some((l!("Цей ефект доступний з Telegram Premium", "This effect needs Telegram Premium").into(), 0.0, true));
+        }
         if let Some(i) = remove {
             b.remove(i);
         } else if let Some(i) = edit {

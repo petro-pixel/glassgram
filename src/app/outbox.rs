@@ -54,6 +54,11 @@ impl App {
     /// Queue files, a voice or a round video message. They are copied into the queue's folder
     /// first (`moved`: a recording's temp file is moved), so they survive a restart.
     pub(super) fn enqueue_media(&mut self, peer: PeerId, caption: String, reply: Option<ReplyTo>, media: QueuedMedia, moved: bool) {
+        self.enqueue_media_fx(peer, caption, reply, media, moved, None);
+    }
+
+    /// The same, sent with a message effect.
+    pub(super) fn enqueue_media_fx(&mut self, peer: PeerId, caption: String, reply: Option<ReplyTo>, media: QueuedMedia, moved: bool, effect: Option<i64>) {
         let key = self.next_key();
         let dir = outbox_dir(&crate::accounts::session_path(self.accounts.active), key);
         let keep = |k: usize, path: &Path| -> std::io::Result<PathBuf> {
@@ -76,7 +81,7 @@ impl App {
             QueuedMedia::Round { path, duration } => keep(0, &path).map(|path| QueuedMedia::Round { path, duration }),
         };
         match kept {
-            Ok(media) => self.enqueue_key(key, peer, caption, reply, &SendOpts::default(), Some(media)),
+            Ok(media) => self.enqueue_key(key, peer, caption, reply, &SendOpts { effect, ..Default::default() }, Some(media)),
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&dir);
                 self.toast = Some((lf!("Не вдалося підготувати файл: {e}", "Could not prepare the file: {e}"), 0.0, true));

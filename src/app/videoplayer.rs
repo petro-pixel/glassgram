@@ -141,7 +141,7 @@ impl App {
         self.playback.files.get(&key).cloned().or(stream)
     }
 
-    fn close_video(&mut self) {
+    pub(super) fn close_video(&mut self) {
         let Some(s) = self.video.open.take() else { return };
         if self.playback.player.is(s.peer, s.id) {
             self.playback.player.stop();

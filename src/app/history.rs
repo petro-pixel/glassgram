@@ -665,7 +665,7 @@ impl App {
             send.context_menu(|ui| {
                 ui.set_min_width(204.0);
                 if !effects.is_empty() {
-                    if let Some(id) = effects::strip(ui, &effects, premium) {
+                    if let Some(id) = effects::strip(ui, &effects, premium, None) {
                         choice = Some(Choice::Effect(id));
                     }
                     ui.separator();

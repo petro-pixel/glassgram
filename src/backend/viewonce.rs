@@ -37,14 +37,25 @@ pub(super) fn view_once(mut media: tl::enums::InputMedia) -> tl::enums::InputMed
 impl Msg {
     /// The media is gone (viewed, or its timer ran out): a line saying so stays in its place.
     pub fn expire_media(&mut self) {
-        let video = !self.photo;
-        self.text = if video { l!("Відео більше недоступне", "Video has expired") } else { l!("Фото більше недоступне", "Photo has expired") }.to_owned();
+        let kind = self.media.as_ref().map(|i| i.kind);
+        self.text = match (self.photo, kind) {
+            (true, _) => l!("Фото більше недоступне", "Photo has expired"),
+            (_, Some(MediaKind::Voice)) => l!("Голосове більше недоступне", "Voice message has expired"),
+            (_, Some(MediaKind::Round)) => l!("Відеоповідомлення більше недоступне", "Video message has expired"),
+            _ => l!("Відео більше недоступне", "Video has expired"),
+        }
+        .to_owned();
         self.spans = Vec::new();
         self.photo = false;
         self.media = None;
         self.file = None;
         self.spoiler = false;
         self.ttl = None;
+    }
+
+    /// A voice or round message that plays once: it plays as usual, then expires.
+    pub fn plays_once(&self) -> bool {
+        self.ttl.is_some() && self.media.as_ref().is_some_and(|i| matches!(i.kind, MediaKind::Voice | MediaKind::Round))
     }
 
     /// Hidden behind the "view once" or timer cover.

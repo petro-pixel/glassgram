@@ -2,10 +2,13 @@
 //! an effect list answered like `messages.getAvailableEffects`, each effect a drawn confetti burst.
 
 use crate::app::App;
-use crate::backend::{Effect, Ev, Msg, VIEW_ONCE};
+use crate::backend::{Effect, Ev, MediaInfo, MediaKind, Msg, VIEW_ONCE};
 
 /// The incoming view-once photo (its picture comes from `images()`).
 pub(super) const VIEW_ONCE_PHOTO: i32 = 91;
+/// A photo sent with an effect, and a photo that disappears 10 s after it is opened.
+pub(super) const EFFECT_PHOTO: i32 = 93;
+pub(super) const TIMED_PHOTO: i32 = 96;
 
 /// (id, emoji, premium, confetti hue).
 const EFFECTS: [(i64, &str, bool, f32); 8] = [
@@ -25,9 +28,23 @@ pub(super) fn messages(base: Msg) -> Vec<Msg> {
     let now = jiff::Timestamp::now().as_second();
     vec![
         Msg { id: VIEW_ONCE_PHOTO, photo: true, ttl: Some(VIEW_ONCE), ..base.clone() },
+        Msg { id: EFFECT_PHOTO, photo: true, text: "Look at this sky".into(), effect: Some(7004), ..base.clone() },
+        Msg { id: 94, out: true, sender: String::new(), sticker: Some((900, "🐱".into())), effect: Some(7001), ..base.clone() },
+        Msg { id: 95, media: Some(round(5.0)), effect: Some(7005), ..base.clone() },
+        Msg { id: TIMED_PHOTO, photo: true, ttl: Some(10), ..base.clone() },
+        Msg { id: 97, media: Some(MediaInfo { waveform: vec![6, 14, 22, 12, 28, 18, 9, 24, 15, 7, 19, 26, 11, 5], ..voice(6.0) }), ttl: Some(VIEW_ONCE), media_unread: true, ..base.clone() },
+        Msg { id: 98, media: Some(round(4.0)), ttl: Some(VIEW_ONCE), media_unread: true, ..base.clone() },
         Msg { id: 92, out: true, sender: String::new(), text: "Thank you! ❤".into(), effect: Some(7003), ..base.clone() },
         Msg { id: 90, text: "We did it, the release is out! 🚀".into(), effect: Some(7005), ts: now, ..base },
     ]
+}
+
+fn voice(duration: f64) -> MediaInfo {
+    MediaInfo { kind: MediaKind::Voice, duration, size: (0, 0), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0, doc: 0 }
+}
+
+fn round(duration: f64) -> MediaInfo {
+    MediaInfo { kind: MediaKind::Round, duration, size: (240, 240), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0, doc: 0 }
 }
 
 pub(super) fn load(app: &mut App) {

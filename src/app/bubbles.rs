@@ -163,10 +163,15 @@ pub(super) fn sticker_bubble(ui: &mut Ui, m: &Msg, emoji: &str, tex: Option<&Tex
             p.text(r.center(), Align2::CENTER_CENTER, emoji, FontId::proportional(84.0), ink());
         }
     }
-    let meta = p.layout_no_wrap(m.time.clone(), FontId::proportional(11.0), ink());
+    let badge = effects::badge(ui.ctx(), m);
+    let (meta, badge_w) = effects::meta(p, badge.as_deref(), &m.time, ink());
     let chip = Rect::from_min_size(r.max - meta.size() - vec2(12.0, 8.0), meta.size() + vec2(12.0, 6.0));
     glass::glass(p, chip, Glass::tinted(chip.height() / 2.0, glass::chrome(), 120).frosted(1.0));
     p.galley(chip.min + vec2(6.0, 3.0), meta, ink());
+    let badge_rect = (badge_w > 0.0).then(|| Rect::from_min_size(chip.min + vec2(6.0, 3.0), vec2(badge_w, chip.height() - 6.0)));
+    if let Some(b) = badge_rect {
+        effects::drawn(ui.ctx(), m, b);
+    }
     let mut action = None;
     if !m.reactions.is_empty() {
         action = reaction_chips(ui, m.id, &m.reactions, r.left(), m.out, r.right());
@@ -176,6 +181,12 @@ pub(super) fn sticker_bubble(ui: &mut Ui, m: &Msg, emoji: &str, tex: Option<&Tex
     let on_sticker = resp.hover_pos().is_some_and(|q| r.contains(q));
     if on_sticker && m.id > 0 {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if badge_rect.is_some_and(|b| resp.hover_pos().is_some_and(|q| b.contains(q))) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        if resp.clicked() {
+            return Some(Action::Effect(m.id));
+        }
     }
     if resp.double_clicked() {
         action = Some(Action::Reply(m.id));
@@ -407,6 +418,9 @@ pub(super) fn media_card(ui: &mut Ui, m: &Msg, rect: Rect, play: PlayView) -> Op
         }
     }
     let t = p.text(pos2(x0, rect.bottom() - 2.0), Align2::LEFT_BOTTOM, time, FontId::proportional(12.0), dim);
+    if m.plays_once() {
+        viewonce::once_mark(&p, pos2(t.right() + if m.media_unread { 24.0 } else { 14.0 }, t.center().y), 7.0, dim);
+    }
     if m.media_unread {
         // "Not listened yet" dot, as in Telegram.
         p.circle_filled(pos2(t.right() + 7.0, t.center().y + 0.5), 3.0, if m.out { ink() } else { glass::chat_accent() });
@@ -1032,6 +1046,11 @@ pub(super) fn round_bubble(ui: &mut Ui, m: &Msg, tex: Option<&TextureHandle>, lo
         p.circle_filled(c.center(), 13.0, Color32::from_black_alpha(170));
         icons::draw(p, c.shrink(5.0), Icon::Muted, glass::ON_DARK);
     }
+    if m.plays_once() {
+        let c = pos2(r.left() + 16.0, r.top() + 16.0);
+        p.circle_filled(c, 12.0, Color32::from_black_alpha(150));
+        viewonce::once_mark(p, c, 8.0, glass::ON_DARK);
+    }
     let info = m.media.as_ref()?;
     let left = if play.current { info.duration - play.position } else { info.duration };
     let g = p.layout_no_wrap(player::clock(left), FontId::proportional(11.5), ink());
@@ -1042,10 +1061,15 @@ pub(super) fn round_bubble(ui: &mut Ui, m: &Msg, tex: Option<&TextureHandle>, lo
     if m.media_unread {
         p.circle_filled(pos2(chip.right() - 9.0, chip.center().y), 3.0, glass::chat_accent());
     }
-    let meta = p.layout_no_wrap(m.time.clone(), FontId::proportional(11.0), ink());
+    let badge = effects::badge(ui.ctx(), m);
+    let (meta, badge_w) = effects::meta(p, badge.as_deref(), &m.time, ink());
     let mchip = Rect::from_min_size(pos2(r.right() - meta.size().x - 16.0, r.bottom() - meta.size().y - 6.0), meta.size() + vec2(12.0, 6.0));
     glass::glass(p, mchip, Glass::tinted(mchip.height() / 2.0, glass::chrome(), 120).frosted(1.0));
     p.galley(mchip.min + vec2(6.0, 3.0), meta, ink());
+    let badge_rect = (badge_w > 0.0).then(|| Rect::from_min_size(mchip.min + vec2(6.0, 3.0), vec2(badge_w, mchip.height() - 6.0)));
+    if let Some(b) = badge_rect {
+        effects::drawn(ui.ctx(), m, b);
+    }
     let mut rate = None;
     if let Some(g) = &heard {
         let w = g.size().x + 28.0;
@@ -1064,6 +1088,12 @@ pub(super) fn round_bubble(ui: &mut Ui, m: &Msg, tex: Option<&TextureHandle>, lo
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp.context_menu(|ui| message_menu(ui, m, look.chat, look.play.saved, &mut action));
+    if badge_rect.is_some_and(|b| resp.hover_pos().is_some_and(|q| b.contains(q))) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        if resp.clicked() {
+            return Some(Action::Effect(m.id));
+        }
+    }
     if resp.double_clicked() {
         return Some(Action::Reply(m.id));
     }
