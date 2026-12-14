@@ -30,6 +30,7 @@ mod dictation;
 mod bot_previews;
 mod aicompose;
 mod factcheck;
+mod widgets;
 mod instant_view;
 mod translate;
 mod attach;
@@ -300,6 +301,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),
         cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => communities::handle(app, cmd),
         cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. } | Cmd::SetMemberTag { .. }) => factcheck::handle(app, cmd),
+        cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => widgets::handle(app, cmd),
         Cmd::InstantView { url } => instant_view::open(app, url),
         Cmd::RichMessage { key, .. } => instant_view::open(app, key),
         cmd @ (Cmd::SendLocation { .. } | Cmd::SendContact { .. }) => share::handle(app, cmd),
@@ -820,6 +822,7 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
     if id == 6 {
         msgs.push(game_message(base(50, "Weather Bot")));
         msgs.push(invoice_message(base(51, "Weather Bot")));
+        msgs.push(widgets::message(base(52, "Weather Bot")));
     }
 }
 

@@ -7,6 +7,8 @@ use super::*;
 /// What waits for the user's answer.
 pub(super) enum Opening {
     Link(String),
+    /// A web link an HTML widget asked to open: a page can ask without a tap, so we ask the user.
+    WidgetLink(String),
     Program(PathBuf),
     /// A `t.me/proxy` link: connect through it?
     Proxy(String),
@@ -26,6 +28,7 @@ impl App {
         let Some(what) = &self.opening else { return };
         let (title, body, target, go) = match what {
             Opening::Link(url) => (l!("Відкрити посилання?", "Open this link?"), l!("Текст посилання відрізняється від адреси, куди воно веде:", "The link's text differs from where it leads:").to_owned(), url.clone(), l!("Відкрити", "Open")),
+            Opening::WidgetLink(url) => (l!("Відкрити посилання?", "Open this link?"), l!("Віджет бота хоче відкрити цю адресу в браузері:", "The bot's widget wants to open this address in the browser:").to_owned(), url.clone(), l!("Відкрити", "Open")),
             Opening::Program(path) => {
                 let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                 let body = lf!(
@@ -69,7 +72,7 @@ impl App {
         let half = (inner.width() - 8.0) / 2.0;
         let (cancel_label, cancel_is_reveal) = match what {
             Opening::Program(_) => (l!("Показати в теці", "Show in folder"), true),
-            Opening::Link(_) | Opening::Proxy(_) => (l!("Скасувати", "Cancel"), false),
+            Opening::Link(_) | Opening::WidgetLink(_) | Opening::Proxy(_) => (l!("Скасувати", "Cancel"), false),
         };
         // For a program the highlighted button is the safe one.
         let cancel = glass::button(ui, Rect::from_min_size(pos2(inner.left(), y), vec2(half, 34.0)), "opening-cancel", cancel_label, cancel_is_reveal, true).clicked();
@@ -79,7 +82,7 @@ impl App {
             return;
         }
         match self.opening.take() {
-            Some(Opening::Link(url)) if ok => {
+            Some(Opening::Link(url) | Opening::WidgetLink(url)) if ok => {
                 crate::platform::open_url(&url);
             }
             Some(Opening::Program(path)) if ok => crate::platform::run_file(&path),

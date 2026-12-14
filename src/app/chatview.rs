@@ -380,6 +380,7 @@ impl App {
             Action::GiftCode(slug) => self.open_gift_code(slug),
             Action::GameScores(id) => self.open_game_scores(peer, id),
             Action::FactCheck(id) => self.open_fact_check(peer, id),
+            Action::Widget(id) => self.open_widget(peer, id),
             a => return Some(a),
         }
         None

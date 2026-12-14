@@ -806,6 +806,9 @@ pub struct Msg {
     /// A 2026 rich message: its full layout opens in the reader (`messages.getRichMessage`).
     #[serde(default)]
     pub rich: bool,
+    /// An HTML widget from a bot: a card that opens it in its own window.
+    #[serde(default)]
+    pub widget: Option<super::WidgetInfo>,
 }
 
 impl Msg {
@@ -864,6 +867,7 @@ impl Msg {
             factcheck: None,
             rank: None,
             rich: false,
+            widget: None,
         }
     }
 

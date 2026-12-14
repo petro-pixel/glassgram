@@ -13,13 +13,13 @@ pub(super) fn inline_result(r: tl::enums::BotInlineResult) -> InlineResult {
     match r {
         tl::enums::BotInlineResult::Result(r) => InlineResult {
             id: r.id,
-            title: r.title.unwrap_or_default(),
+            title: widgets::inline_title(&r.send_message, r.title.unwrap_or_default()),
             description: r.description.or(r.url).unwrap_or_default(),
             kind: r.r#type,
         },
         tl::enums::BotInlineResult::BotInlineMediaResult(r) => InlineResult {
             id: r.id,
-            title: r.title.unwrap_or_default(),
+            title: widgets::inline_title(&r.send_message, r.title.unwrap_or_default()),
             description: r.description.unwrap_or_default(),
             kind: r.r#type,
         },
@@ -130,7 +130,7 @@ pub(super) fn preview_text(m: &Message) -> String {
     let text = m.text().replace('\n', " ");
     let todo = matches!(&m.raw, tl::enums::Message::Message(x) if matches!(x.media, Some(tl::enums::MessageMedia::ToDo(_))));
     let call = calls::call_info(&m.raw).map(|c| c.label(m.outgoing()));
-    let label = if todo { Some(l!("☑️ Чеклист", "☑️ Checklist")) } else { call.or_else(|| media_label(m)) };
+    let label = if todo { Some(l!("☑️ Чеклист", "☑️ Checklist")) } else { call.or_else(|| media_label(m)).or_else(|| widgets::label(&m.raw)) };
     match (label, text.is_empty()) {
         (Some(label), true) => label.to_owned(),
         (Some(label), false) => format!("{label} · {text}"),
@@ -257,6 +257,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         (Some(ents), Some(prefix)) if !m.text().is_empty() => format::from_entities(&text, ents, prefix.len()),
         _ => Vec::new(),
     };
+    let widget = widgets::of_message(&m.raw);
     let msg = Msg {
         id: m.id(),
         peer: m.peer_id(),
@@ -327,7 +328,8 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         noforwards: matches!(&m.raw, tl::enums::Message::Message(x) if x.noforwards),
         webpage: suggest::message_web_page(m),
         saved_from: saved::saved_from(&m.raw),
-        unsupported: unsupported(m),
+        // A widget whose payload doesn't unpack is shown as content we can't draw, as the format asks.
+        unsupported: unsupported(m) || (widget.is_none() && widgets::is_widget(&m.raw)),
         effect: match &m.raw {
             tl::enums::Message::Message(x) => x.effect,
             _ => None,
@@ -340,6 +342,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         factcheck: factcheck::of_message(&m.raw),
         rank: factcheck::rank(&m.raw),
         rich: instant_view::has_rich(&m.raw),
+        widget,
     };
     let mut msg = msg;
     if let Some(t) = viewonce::ttl(&m.raw).filter(|t| t.expired) {
@@ -348,7 +351,7 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
     }
     // Hidden by Telegram for everyone (or for desktop apps): show why instead of the content.
     match restriction(&m.raw) {
-        Some(reason) => Msg { text: reason, spans: Vec::new(), photo: false, file: None, sticker: None, media: None, poll: None, todo: None, geo: None, contact: None, webpage: None, buttons: Vec::new(), video_sticker: false, lottie: false, unsupported: false, ..msg },
+        Some(reason) => Msg { text: reason, spans: Vec::new(), photo: false, file: None, sticker: None, media: None, poll: None, todo: None, geo: None, contact: None, webpage: None, buttons: Vec::new(), video_sticker: false, lottie: false, unsupported: false, widget: None, ..msg },
         None => msg,
     }
 }
