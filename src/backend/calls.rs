@@ -92,7 +92,7 @@ impl Worker {
     pub(super) async fn calls_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
         let client = self.client()?;
         match cmd {
-            Cmd::LoadCalls { offset_id } => {
+            Cmd::LoadCalls { offset_id, missed } => {
                 let req = tl::functions::messages::Search {
                     peer: tl::enums::InputPeer::Empty,
                     q: String::new(),
@@ -100,7 +100,7 @@ impl Worker {
                     saved_peer_id: None,
                     saved_reaction: None,
                     top_msg_id: None,
-                    filter: tl::types::InputMessagesFilterPhoneCalls { missed: false }.into(),
+                    filter: tl::types::InputMessagesFilterPhoneCalls { missed }.into(),
                     min_date: 0,
                     max_date: 0,
                     offset_id,

@@ -395,14 +395,51 @@ impl App {
         action
     }
 
-    /// The glass header: avatar or back arrow, title and status, search and calendar. Returns its rect.
+    /// The floating header, as Apple's 2025 toolbars: a glass capsule that hugs the avatar or back
+    /// arrow, title and status, and the search button as a glass circle of its own, with the history
+    /// showing between them. Searching, the capsule grows into the search field on a spring.
+    /// Returns the whole header row.
     #[allow(clippy::too_many_arguments)]
     fn chat_header(&mut self, ui: &mut Ui, peer: PeerId, chat: &ChatInfo, rect: Rect, topic: Option<i32>, group: bool, now: f64) -> Rect {
-        // Header.
-        let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H));
-        glass::glass(ui.painter(), header, Glass::tinted(HEADER_H / 2.0, glass::chrome(), 110).with_shadow().frosted(0.96));
-        let p = ui.painter().clone();
+        let row = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H));
+        // What scrolls under the floating pieces softens toward the top edge.
+        glass::scroll_edge(ui.painter(), Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H + 14.0)), true);
+        let search_btn = Rect::from_center_size(pos2(row.right() - HEADER_H / 2.0, row.center().y), vec2(HEADER_H - 6.0, HEADER_H - 6.0));
+        let searching = self.chat_search.is_some();
+        let lead = if topic.is_none() && self.layout.narrow { layout::BACK_W } else { 0.0 };
+        let text_x = row.left() + 66.0 + lead;
+        let max_right = search_btn.left() - 10.0;
+
+        // The title and status are measured first: the capsule is as wide as they are.
         let open_topic = topic.and_then(|t| self.forum.topics.get(&peer)?.iter().find(|x| x.id == t).cloned());
+        let title = open_topic.as_ref().map_or(chat.title.as_str(), |t| t.title.as_str());
+        let status = namecolor::live_status(ui.ctx(), chat).filter(|_| open_topic.is_none());
+        let status_w = if status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
+        let title_w = max_right - text_x - 22.0;
+        let g = elided(ui, title, 16.5, ink(), title_w - status_w);
+        let typing = self.typing.get(&peer).filter(|(_, until)| *until > now);
+        let (sub, color) = match typing {
+            Some((who, _)) if group && !who.is_empty() => (lf!("{who} друкує…", "{who} is typing…"), ACCENT),
+            Some(_) => (l!("друкує…", "typing…").to_owned(), ACCENT),
+            None if topic.is_some() => (lf!("тема · {}", "topic · {}", chat.title), ink_dim()),
+            None => match chat.kind {
+                ChatKind::User => match chat.presence.text() {
+                    Some(t) => (t, if chat.presence.online() { ACCENT } else { ink_dim() }),
+                    None => (l!("особистий чат", "private chat").to_owned(), ink_dim()),
+                },
+                ChatKind::Bot => (l!("бот", "bot").to_owned(), ink_dim()),
+                ChatKind::Group => (l!("група", "group").to_owned(), ink_dim()),
+                ChatKind::Channel => (l!("канал", "channel").to_owned(), ink_dim()),
+                ChatKind::Saved => (l!("ваші нотатки", "your notes").to_owned(), ink_dim()),
+            },
+        };
+        let sub_g = elided(ui, &sub, 12.5, color, title_w);
+        let hug = text_x + (g.size().x + status_w).max(sub_g.size().x) + 24.0;
+        let want = if searching { max_right } else { hug.clamp(row.left() + HEADER_H, max_right) };
+        let right = motion::follow(ui.ctx(), ui.scope_id().with(("header-w", peer)), want, 0.5, motion::Spring::SNAPPY);
+        let header = Rect::from_min_max(row.min, pos2(right.min(max_right), row.bottom()));
+        glass::glass(ui.painter(), header, Glass::tinted(HEADER_H / 2.0, glass::chrome(), 110).with_shadow().frosted(0.96));
+        let p = ui.painter().with_clip_rect(header.intersect(ui.clip_rect()));
         if topic.is_some() {
             // In a topic, a back-to-topic-list button replaces the avatar.
             let back = Rect::from_center_size(pos2(header.left() + 34.0, header.center().y), vec2(40.0, 40.0));
@@ -416,17 +453,13 @@ impl App {
             let tex = self.textures.get(&ImgKey::Avatar(peer));
             glass::avatar(&p, pos2(header.left() + 34.0 + lead, header.center().y), 21.0, &chat.title, peer.bot_api_dialog_id_unchecked(), kind_icon(chat.kind), tex);
         }
-        let lead = if topic.is_none() && self.layout.narrow { layout::BACK_W } else { 0.0 };
-        let search_btn = Rect::from_center_size(pos2(header.right() - 32.0, header.center().y), vec2(38.0, 38.0));
-        let searching = self.chat_search.is_some();
         if glass::icon_button(ui, search_btn, "chat-search", Icon::Search, searching, true).on_hover_text(l!("Пошук у чаті", "Search in chat")).clicked() {
             self.chat_search = if searching { None } else { Some(Search::default()) };
         }
-        let text_x = header.left() + 66.0 + lead;
         if self.chat_search.is_none() {
             // Click on the title opens chat info, as in Telegram Desktop.
             let left = if topic.is_some() { header.left() + 60.0 } else { header.left() + 8.0 + lead };
-            let area = Rect::from_min_max(pos2(left, header.top()), pos2(search_btn.left() - 6.0, header.bottom()));
+            let area = Rect::from_min_max(pos2(left, header.top()), header.max);
             let resp = ui.interact(area, ui.scope_id().with(("chat-title", peer)), Sense::click());
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -439,14 +472,13 @@ impl App {
                 }
             }
         }
-        if self.chat_search.is_some() {
-            let cal = search_btn.translate(vec2(-44.0, 0.0));
-            if glass::icon_button(ui, cal, "chat-calendar", Icon::Calendar, self.calendar.is_some(), true).on_hover_text(l!("Перейти до дати", "Jump to date")).clicked() {
-                self.open_calendar(peer, None);
-            }
+        // The calendar sits at the end of the grown capsule.
+        let cal = Rect::from_center_size(pos2(header.right() - 32.0, header.center().y), vec2(38.0, 38.0));
+        if self.chat_search.is_some() && glass::icon_button(ui, cal, "chat-calendar", Icon::Calendar, self.calendar.is_some(), true).on_hover_text(l!("Перейти до дати", "Jump to date")).clicked() {
+            self.open_calendar(peer, None);
         }
         if let Some(s) = &mut self.chat_search {
-            let field = Rect::from_min_max(pos2(text_x - 4.0, header.top() + 11.0), pos2(search_btn.left() - 54.0, header.bottom() - 11.0));
+            let field = Rect::from_min_max(pos2(text_x - 4.0, header.top() + 11.0), pos2((cal.left() - 10.0).max(text_x + 40.0), header.bottom() - 11.0));
             let hint = if s.picking { l!("Ім'я учасника", "Member name") } else { l!("Пошук у чаті", "Search in chat") };
             let resp = glass::search_field(ui, field, &mut s.query, hint);
             if !resp.has_focus() && s.query.is_empty() && s.edited_at == 0.0 {
@@ -463,34 +495,13 @@ impl App {
             }
             self.search_members_due(peer, now);
         } else {
-            let title_w = search_btn.left() - text_x - 12.0;
-            let title = open_topic.as_ref().map_or(chat.title.as_str(), |t| t.title.as_str());
-            let status = namecolor::live_status(ui.ctx(), chat).filter(|_| open_topic.is_none());
-            let status_w = if status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
-            let g = elided(ui, title, 16.5, ink(), title_w - status_w);
             let end = pos2(text_x + g.size().x, header.center().y - 20.0 + g.size().y / 2.0);
             p.galley(pos2(text_x, header.center().y - 20.0), g, ink());
             namecolor::status_after(&p, end, status, namecolor::STATUS_PT);
-            let typing = self.typing.get(&peer).filter(|(_, until)| *until > now);
-            let (sub, color) = match typing {
-                Some((who, _)) if group && !who.is_empty() => (lf!("{who} друкує…", "{who} is typing…"), ACCENT),
-                Some(_) => (l!("друкує…", "typing…").to_owned(), ACCENT),
-                None if topic.is_some() => (lf!("тема · {}", "topic · {}", chat.title), ink_dim()),
-                None => match chat.kind {
-                    ChatKind::User => match chat.presence.text() {
-                        Some(t) => (t, if chat.presence.online() { ACCENT } else { ink_dim() }),
-                        None => (l!("особистий чат", "private chat").to_owned(), ink_dim()),
-                    },
-                    ChatKind::Bot => (l!("бот", "bot").to_owned(), ink_dim()),
-                    ChatKind::Group => (l!("група", "group").to_owned(), ink_dim()),
-                    ChatKind::Channel => (l!("канал", "channel").to_owned(), ink_dim()),
-                    ChatKind::Saved => (l!("ваші нотатки", "your notes").to_owned(), ink_dim()),
-                },
-            };
-            p.text(pos2(text_x, header.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.5), color);
+            p.galley(pos2(text_x, header.center().y + 11.0 - sub_g.size().y / 2.0), sub_g, color);
         }
 
-        header
+        row
     }
 
     /// The bottom: join / mute bar, Start for bots, or the field with its buttons; then the overlays.

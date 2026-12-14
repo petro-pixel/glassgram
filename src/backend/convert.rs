@@ -134,7 +134,7 @@ pub(super) fn preview_text(m: &Message) -> String {
     match (label, text.is_empty()) {
         (Some(label), true) => label.to_owned(),
         (Some(label), false) => format!("{label} · {text}"),
-        (None, true) if m.action().is_some() => paid::action_text(m).unwrap_or_else(|| l!("Сервісне повідомлення", "Service message").to_owned()),
+        (None, true) if m.action().is_some() => paid::action_text(m).or_else(|| giftcodes::action_text(m)).unwrap_or_else(|| l!("Сервісне повідомлення", "Service message").to_owned()),
         _ => text,
     }
 }
@@ -226,7 +226,7 @@ fn unsupported(m: &Message) -> bool {
 pub(super) fn convert(m: &Message, names: &Names) -> Msg {
     let photo = matches!(m.media(), Some(Media::Photo(_)));
     // Polls, places and contacts are drawn as cards: no label needed in the text.
-    let card = unsupported(m) || invoices::is_invoice(m) || matches!(m.media(), Some(Media::Poll(_) | Media::Geo(_) | Media::GeoLive(_) | Media::Venue(_) | Media::Contact(_)));
+    let card = unsupported(m) || invoices::is_invoice(m) || giftcodes::card(m).is_some() || matches!(m.media(), Some(Media::Poll(_) | Media::Geo(_) | Media::GeoLive(_) | Media::Venue(_) | Media::Contact(_)));
     let call = calls::call_info(&m.raw);
     let text = match (media_label(m), m.text().is_empty()) {
         // The call card shows the label itself.

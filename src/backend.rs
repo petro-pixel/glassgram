@@ -64,6 +64,8 @@ pub use instant_view::{IvArticle, IvBlock, IvButton, IvPage, IvText};
 mod rich_message;
 pub use suggest::{BotCmd, CardKind, Mentionable, WebPageInfo};
 mod giveaways;
+mod giftcodes;
+pub use giftcodes::{premium_for, GiftCodeInfo};
 mod games;
 pub use games::GameScore;
 mod invoices;
@@ -358,7 +360,7 @@ pub enum Cmd {
     LogoutWebsite(i64),
     LogoutAllWebsites,
     /// A page of the call log, older than `offset_id` (0 — the newest); answered with `Ev::CallLog`.
-    LoadCalls { offset_id: i32 },
+    LoadCalls { offset_id: i32, missed: bool },
     /// Delete call log entries (`messages.deleteMessages`); `revoke` — for the other side too.
     DeleteCalls { ids: Vec<(PeerId, i32)>, revoke: bool },
     /// A page of the own Stars history (`offset` empty — the first, which also refreshes the balance);
@@ -402,6 +404,10 @@ pub enum Cmd {
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
     /// Where a giveaway stands for us (`payments.getGiveawayInfo`); answered with `Ev::GiveawayInfo`.
     GiveawayInfo { peer: PeerId, id: i32 },
+    /// Who gave a Premium gift code and whether it is used (`payments.checkGiftCode`); answered with `Ev::GiftCode`.
+    GiftCodeCheck(String),
+    /// Activates a gift code for us (`payments.applyGiftCode`); only from the box's button. Answered with `Ev::GiftCodeApplied`.
+    GiftCodeApply(String),
     /// The scoreboard of a game message (`messages.getGameHighScores`); answered with `Ev::GameScores`.
     GameScores { peer: PeerId, id: i32 },
     /// A listed sticker or saved GIF.
@@ -1128,6 +1134,10 @@ pub enum Ev {
     EphemeralGone { peer: PeerId, ids: Vec<i32> },
     /// A giveaway's state for us in words, or the server's error.
     GiveawayInfo { peer: PeerId, id: i32, result: Result<String, String> },
+    /// What a gift code is, or the server's error in words.
+    GiftCode { slug: String, result: Result<GiftCodeInfo, String> },
+    /// The code was applied (Premium is on), or why not.
+    GiftCodeApplied { slug: String, result: Result<(), String> },
     /// A game's high scores, best first.
     GameScores { peer: PeerId, id: i32, result: Result<Vec<GameScore>, String> },
     /// Fact checks by message id, from `messages.getFactCheck`.
@@ -1561,6 +1571,7 @@ impl Worker {
             cmd @ (Cmd::Dictate(_) | Cmd::LoadDictationLangs(_)) => self.dictation_cmd(cmd).await,
             cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
+            cmd @ (Cmd::GiftCodeCheck(_) | Cmd::GiftCodeApply(_)) => self.giftcodes_cmd(cmd).await,
             cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,
             cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,

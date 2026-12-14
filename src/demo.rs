@@ -51,6 +51,7 @@ mod saved;
 mod contacts;
 mod manage;
 mod giveaways;
+mod giftcodes;
 mod games;
 mod ephemeral;
 mod communities;
@@ -364,6 +365,8 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::LoadLanguages | Cmd::LoadLangPack { .. }) => langpack::handle(app, cmd),
         cmd @ (Cmd::LoadLoginSecurity | Cmd::ChangeLoginEmail(_) | Cmd::VerifyLoginEmail(_) | Cmd::DeletePasskey(_)) => login_security::handle(app, cmd),
         cmd @ (Cmd::LoadCalls { .. } | Cmd::DeleteCalls { .. }) => calls::handle(app, cmd),
+        Cmd::GiftCodeCheck(slug) => giftcodes::check(app, slug),
+        Cmd::GiftCodeApply(slug) => giftcodes::apply(app, slug),
         cmd @ (Cmd::StartTakeout(_) | Cmd::CancelTakeout) => takeout::handle(app, cmd),
         cmd @ (Cmd::LoadParticipants { .. } | Cmd::EditAdmin { .. } | Cmd::RestrictMember { .. } | Cmd::BanMember { .. } | Cmd::UnbanMember { .. }) => manage::participants(app, cmd),
         cmd @ (Cmd::LoadInviteLinks(_) | Cmd::SaveInviteLink { .. } | Cmd::RevokeInviteLink { .. } | Cmd::DeleteInviteLink { .. } | Cmd::DeleteRevokedInvites(_) | Cmd::LoadJoinRequests(_) | Cmd::AnswerJoinRequest { .. }) => manage::invites(app, cmd),
@@ -813,6 +816,7 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
         // After the fact-checked post, so ids stay ascending.
         msgs.push(instant_view::post(base(32, "Tech News")));
         msgs.extend(giveaways::posts(base));
+        msgs.extend(giftcodes::posts(base));
         msgs.push(instant_view::rich_post(base(38, "Tech News")));
     }
     if id == 6 {

@@ -123,6 +123,7 @@ mod namecolor;
 mod aitext;
 mod aicompose;
 mod giveaways;
+mod giftcodes;
 mod games;
 mod ephemeral;
 mod communities;
@@ -287,6 +288,8 @@ enum Action {
     Game(i32),
     /// "Learn more" about the message's giveaway.
     Giveaway(i32),
+    /// A gift code card: show the code.
+    GiftCode(String),
     /// The high scores of the message's game.
     GameScores(i32),
     /// Add or change a channel post's fact check (checkers only).
@@ -668,6 +671,8 @@ pub struct App {
     ai_text: aitext::AiText,
     ai_compose: aicompose::AiCompose,
     giveaway: giveaways::GiveawayBox,
+    /// The Premium gift code box.
+    gift_codes: giftcodes::GiftCodes,
     game: games::GameBox,
     ephemeral: ephemeral::Ephemeral,
     communities: communities::Communities,
@@ -982,6 +987,7 @@ impl App {
             ai_text: aitext::AiText::default(),
             ai_compose: aicompose::AiCompose::default(),
             giveaway: giveaways::GiveawayBox::default(),
+            gift_codes: giftcodes::GiftCodes::default(),
             game: games::GameBox::default(),
             ephemeral: ephemeral::Ephemeral::default(),
             communities: communities::Communities::default(),
@@ -1144,6 +1150,9 @@ impl App {
                 }
             }
             Ev::Deleted { ids, peer } => {
+                if peer.is_none() {
+                    self.calls_deleted(&ids);
+                }
                 for (p, list) in self.history.iter_mut() {
                     if peer.is_none_or(|c| c == *p) {
                         list.retain(|m| !ids.contains(&m.id));
@@ -1273,6 +1282,8 @@ impl App {
             Ev::AiComposed { draft, mode, result } => self.on_ai_composed(draft, mode, result),
             Ev::AiTones(tones) => self.on_ai_tones(tones),
             Ev::GiveawayInfo { peer, id, result } => self.on_giveaway_info(peer, id, result),
+            Ev::GiftCode { slug, result } => self.on_gift_code(slug, result),
+            Ev::GiftCodeApplied { slug, result } => self.on_gift_code_applied(slug, result),
             Ev::GameScores { peer, id, result } => self.on_game_scores(peer, id, result),
             Ev::Ephemeral(m) => self.on_ephemeral(m),
             Ev::Communities(list) => self.on_communities(list),
@@ -1306,6 +1317,7 @@ impl App {
     }
 
     fn on_new_message(&mut self, m: Msg) {
+        self.calls_new_message(&m);
         // New comment in the open discussion: a reply to the root or to another comment.
         if let Some(c) = self.comments.as_mut()
             && let Some((disc, root)) = c.discussion
@@ -1622,7 +1634,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::FactCheck(_) | Action::GameScores(_) => {}
+            Action::RichMessage(_) | Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::GiftCode(_) | Action::FactCheck(_) | Action::GameScores(_) => {}
         }
     }
 
@@ -1870,10 +1882,12 @@ impl eframe::App for App {
         self.user_qr_view(ui);
         self.account_actions_view(ui);
         self.calls_view(ui);
+        self.gift_code_view(ui);
         self.communities_view(ui);
         self.toast_view(ui, now);
         self.update_title(ui);
         self.a11y_after(ui.ctx());
+        motion::popups(ui.ctx());
         glass::glass_popups(ui.ctx());
     }
 }
@@ -2184,7 +2198,9 @@ fn apply_theme(ctx: &egui::Context, light: bool) {
         let a = if glass::solid() { 255 } else if light { 245 } else { 235 };
         v.window_fill = if light { Color32::from_rgba_unmultiplied(250, 251, 255, a) } else { Color32::from_rgba_unmultiplied(24, 28, 60, a) };
         v.window_corner_radius = egui::CornerRadius::same(14);
-        v.menu_corner_radius = egui::CornerRadius::same(14);
+        // Menus are glass capsules (`glass::glass_popups`): rounder, with room around the rows.
+        v.menu_corner_radius = egui::CornerRadius::same(18);
+        style.spacing.menu_margin = egui::Margin::same(10);
         v.extreme_bg_color = Color32::TRANSPARENT;
         v.selection.bg_fill = rgba(ACCENT, 140);
         v.selection.stroke.color = ink();

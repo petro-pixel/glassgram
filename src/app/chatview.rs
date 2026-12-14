@@ -378,6 +378,7 @@ impl App {
             a @ (Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..)) => self.rich_action(peer, a),
             Action::Game(id) => self.send(Cmd::PlayGame { peer, id }),
             Action::Giveaway(id) => self.open_giveaway(peer, id),
+            Action::GiftCode(slug) => self.open_gift_code(slug),
             Action::GameScores(id) => self.open_game_scores(peer, id),
             Action::FactCheck(id) => self.open_fact_check(peer, id),
             a => return Some(a),
@@ -570,7 +571,7 @@ impl App {
         let mut btn = |ui: &mut Ui, id: &str, icon: Icon, n: usize, hint: &str| {
             let r = Rect::from_center_size(pos2(x, y), vec2(JUMP_BTN, JUMP_BTN));
             y -= JUMP_BTN + 10.0;
-            let resp = glass::icon_button(ui, r, (id, peer), icon, false, true).on_hover_text(hint);
+            let resp = glass::clear_icon_button(ui, r, (id, peer), icon).on_hover_text(hint);
             if n > 0 {
                 badge(&p, ui, pos2(r.center().x, r.top()), n);
             }
