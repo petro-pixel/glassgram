@@ -43,6 +43,7 @@ mod proxy;
 mod outbox;
 mod settings_pages;
 mod theme;
+mod premium;
 mod chatlist;
 mod sponsored;
 mod notify;
@@ -762,6 +763,8 @@ pub struct App {
     quoting: quote::Quoting,
     /// A hidden link or a received program waiting for "Open anyway".
     opening: Option<confirm::Opening>,
+    /// A pending "Telegram Premium" offer box: the sentence naming what needs Premium.
+    premium_offer: Option<String>,
     /// Start parameters from `t.me/<bot>?start=` links, until Start is pressed in that bot chat.
     bot_start: HashMap<PeerId, String>,
     /// "Edit group / channel" box and the photos picked in it.
@@ -1050,6 +1053,7 @@ impl App {
             birthdays: birthdays::Birthdays::default(),
             bot_start: HashMap::new(),
             opening: None,
+            premium_offer: None,
             report: None,
             user_qr: Default::default(),
             account_actions: Default::default(),
@@ -1874,6 +1878,7 @@ impl eframe::App for App {
         self.bot_preview_viewer(ui);
         self.info_confirm_view(ui);
         self.opening_view(ui);
+        self.premium_view(ui);
         self.web_app_ask_view(ui);
         self.attach_ask_view(ui);
         self.url_auth_view(ui);

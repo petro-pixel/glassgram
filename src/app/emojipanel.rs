@@ -259,7 +259,7 @@ impl App {
         let (id, fallback) = picked?;
         if !self.profile.premium {
             // Telegram Desktop offers Premium at this point; sending needs it on the server too.
-            self.toast = Some((l!("Власні емодзі доступні з Telegram Premium", "Custom emoji need Telegram Premium").into(), 0.0, true));
+            self.offer_premium(l!("Надсилання власних емодзі в повідомленнях доступне з Telegram Premium.", "Sending custom emoji in messages is available with Telegram Premium."));
             return None;
         }
         Some(format!("![{fallback}](tg://emoji?id={id})"))

@@ -218,6 +218,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/layout.rs` | Window layout modes: narrow (one column), normal, wide (chat info as a third column) |
 | `src/app/motion.rs` | Spring animations (Apple-style, 150–350 ms): new bubbles, the folder tab capsule and list slide, column transitions; "Reduce motion" snaps them |
 | `src/app/theme.rs` | Which of light/dark is in force: Auto-Night Mode (off, follow system, or a nightly schedule), the day/night crossfade, and the pointer-driven "dynamic glass" light |
+| `src/app/premium.rs` | The "Telegram Premium" offer box shown where a feature needs Premium |
 | `src/app/hotkeys.rs` | Keyboard shortcuts |
 | `src/app/a11y.rs` | Accessibility: screen reader names for chat rows, messages and dialogs (AccessKit), the keyboard focus ring, Esc and arrows in menus, focus trapped inside open dialogs |
 | `src/app/outbox.rs` | Send queue: pending/failed bubbles, retries with backoff |
