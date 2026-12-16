@@ -49,6 +49,33 @@ pub fn is_light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
 
+/// Theme crossfade position, 0 = dark, 1 = light. Equals `is_light()` as 0/1 at rest; between the
+/// two during an animated theme change (`app/theme.rs`), so the live background morphs smoothly.
+static MIX: AtomicU32 = AtomicU32::new(0); // 0.0
+
+pub fn set_theme_mix(m: f32) {
+    MIX.store(m.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn theme_mix() -> f32 {
+    f32::from_bits(MIX.load(Ordering::Relaxed))
+}
+
+/// Direction the glass light comes from, as a normalised screen vector (y down). Set once a frame
+/// from the pointer and a slow drift (`app/theme.rs`), read by the CPU rim and fed to the shader,
+/// so the specular glint tilts with the cursor and never sits dead still. Stored as `f32` bits.
+static LIGHT_X: AtomicU32 = AtomicU32::new(0);
+static LIGHT_Y: AtomicU32 = AtomicU32::new(0);
+
+/// The resting light direction: from the top left and a little in front, as Apple's panels.
+pub const LIGHT_BASE: Vec2 = Vec2 { x: -0.5, y: -0.86 };
+
+pub fn set_light_dir(dir: Vec2) {
+    let d = if dir.length_sq() < 1e-6 { LIGHT_BASE } else { dir.normalized() };
+    LIGHT_X.store(d.x.to_bits(), Ordering::Relaxed);
+    LIGHT_Y.store(d.y.to_bits(), Ordering::Relaxed);
+}
+
 /// Whether the user is moving around by keyboard (Tab, arrows) rather than the mouse: only then
 /// the focused widget shows its ring (`app/a11y.rs`).
 static KEYBOARD: AtomicBool = AtomicBool::new(false);
@@ -182,9 +209,11 @@ pub fn link(out: bool) -> Color32 {
     }
 }
 
-/// Direction of the “light source” (top left).
-fn light() -> Vec2 {
-    vec2(-0.45, -0.9).normalized()
+/// Direction of the “light source”: the resting top-left (`LIGHT_BASE`) tilted by the pointer and a
+/// slow drift, so the glint on panels is alive rather than painted on. `set_light_dir` feeds it.
+pub fn light() -> Vec2 {
+    let d = vec2(f32::from_bits(LIGHT_X.load(Ordering::Relaxed)), f32::from_bits(LIGHT_Y.load(Ordering::Relaxed)));
+    if d.length_sq() < 1e-6 { LIGHT_BASE } else { d }
 }
 
 #[derive(Clone, Copy)]
@@ -373,15 +402,14 @@ pub fn background(p: &Painter, rect: Rect, t: f64) {
     // The chat sets this frame's wallpaper again while it is laid out.
     crate::blur::set_wallpaper(None);
     HOSTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    // 0 dark … 1 light; between the two while a theme change crossfades.
+    let m = theme_mix();
     if gpu() {
-        p.add(crate::blur::background_callback(rect, (t % 100_000.0) as f32, is_light()));
+        p.add(crate::blur::background_callback(rect, (t % 100_000.0) as f32, m));
         return;
     }
-    let (top, bottom) = if is_light() {
-        (Color32::from_rgb(238, 241, 255), Color32::from_rgb(214, 221, 248))
-    } else {
-        (Color32::from_rgb(16, 18, 44), Color32::from_rgb(6, 8, 22))
-    };
+    let top = mix(Color32::from_rgb(16, 18, 44), Color32::from_rgb(238, 241, 255), m);
+    let bottom = mix(Color32::from_rgb(6, 8, 22), Color32::from_rgb(214, 221, 248), m);
     let corners = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()];
     p.add(Shape::mesh(fan(&corners, rect.center(), p.pixels_per_point(), |q| {
         mix(top, bottom, (q.y - rect.top()) / rect.height())
@@ -403,7 +431,7 @@ pub fn background(p: &Painter, rect: Rect, t: f64) {
                 (t * speed * 0.8 + phase * 1.7).cos() * rect.height() * 0.34,
             );
         let r = s * size * (1.0 + 0.08 * (t * speed * 3.0 + phase).sin());
-        p.add(Shape::mesh(radial(c, vec2(r * 1.15, r), rgba(col, if is_light() { 90 } else { 150 }))));
+        p.add(Shape::mesh(radial(c, vec2(r * 1.15, r), rgba(col, (150.0 - 60.0 * m) as u8))));
     }
 }
 

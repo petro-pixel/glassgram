@@ -112,8 +112,7 @@ struct PanelU {
     tint: vec4<f32>,      // straight alpha
     adapt: f32,
     edge: f32,            // a scroll edge: 1 fades out downward, -1 upward, 0 a panel
-    _p1: f32,
-    _p2: f32,
+    light_dir: vec2<f32>, // where the light comes from (normalised, y down); tilts with the pointer
 };
 @group(0) @binding(4) var blur_tex: texture_2d<f32>;
 @group(0) @binding(5) var blur_smp: sampler;
@@ -240,7 +239,7 @@ fn fs_panel(in: PanelOut) -> @location(0) vec4<f32> {
     // where the rim faces the light, and the opposite side lights up from inside the slab; just
     // inside the edge the glass curves away, so a soft glow follows the rim and the far side falls
     // into a shade — the slab's depth.
-    let l2 = normalize(vec2<f32>(-0.5, -0.86));
+    let l2 = normalize(panel.light_dir);
     let facing = dot(n, l2);
     let front = pow(max(facing, 0.0), 1.6);
     let back = pow(max(-facing, 0.0), 2.0);

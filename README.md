@@ -5,7 +5,7 @@
 A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 
 <!-- progress -->
-**Roadmap progress: 81%** `████████████████░░░░` — 132 done, 39 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
+**Roadmap progress: 81%** `████████████████░░░░` — 133 done, 39 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
@@ -24,10 +24,10 @@ A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 - **Notifications**: system ones on Linux, Windows and macOS with "Reply" and "Mark as read" buttons (Linux, Windows), sounds with the account's ringtones and a chat's own sound, a counter in the window title, a tray icon
 - **Languages**: Ukrainian and English built into the code (always offline), every language Telegram Desktop offers (Settings → Language lists them with native names, "beta" and how much is translated; a click downloads the pack, caches it and switches at once, no restart), plus localisation files (`locales/*.json`, see below)
 - **Accounts**: several accounts, switched in the menu under the name in the header (`src/accounts.rs`)
-- **Settings** (⚙): language, theme (dark, light, system), interface scale, notifications, autoplay, SOCKS5 and MTProto proxies (several, switched on the fly, with ping), privacy, active sessions, local passcode; stored in `~/.local/share/glassgram/settings`
+- **Settings** (⚙): language, theme (dark, light, system) with Auto-Night Mode (follow the system or a nightly schedule) and a quick day/night toggle in the account menu, interface scale, notifications, autoplay, SOCKS5 and MTProto proxies (several, switched on the fly, with ping), privacy, active sessions, local passcode; stored in `~/.local/share/glassgram/settings`
 - **Settings layout** as in Telegram Desktop: My Account (name, bio, username with availability check and its QR code, profile photo, name and profile colour with a background pattern and a live preview, emoji status for a chosen term) · My Stories (stories saved to the profile, albums and the archive) · Notifications · Privacy and Security · Chat Settings · Folders · Advanced · Devices · Language · My Stars (balance and history with All / Incoming / Outgoing tabs; a click on a transaction shows its details) · Telegram Business (location, opening hours, quick replies, greeting and away messages, chatbots, links to chat; a promo without Premium)
 - **Send queue**: text messages, files, voice and round video messages show up at once (clock), are retried while offline and survive a restart; failed ones get a red mark with Retry / Delete
-- **Glass**: real blur via a wgpu shader (`src/blur.rs`, `src/glass.wgsl`); without wgpu — a vector fallback
+- **Glass**: real blur via a wgpu shader (`src/blur.rs`, `src/glass.wgsl`); without wgpu — a vector fallback; the specular light tilts with the pointer and drifts ("dynamic glass")
 - **UI**: egui / eframe (wgpu), our own glass renderer — `src/glass.rs`
 
 ## Installing
@@ -114,7 +114,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/backend/account.rs`, `src/backend/outbox.rs` | Own profile, username and photo; one send attempt from the queue (text, or files uploaded in the background) |
 | `src/cache.rs` | Local cache of dialogs, messages and the send queue (SQLite via `libsql`) |
 | `src/blur.rs`, `src/blur/content.rs`, `src/glass.wgsl` | GPU blur: background into a texture → Gaussian → glass panels as Liquid Glass slabs: a lensing rim with dispersion, light along the edge and depth, a frosted, slightly magnifying middle that darkens or lightens against the content under it so text stays legible; the clear variant and a scroll edge that softens content under the floating header; the chat content under the header and composer is tessellated again (text as soft pills, pictures from thumbnails) over a copy of the background and blurred for the bars |
-| `src/glass.rs`, `src/glass/chat_tone.rs` | Live background, glass panels (gradient, specular rim, refraction halo, shadow; controls inside a glass panel become plain fills, never glass on glass), buttons, fields, avatars, glass behind egui menus and tooltips, accessibility modes, the open chat's theme colours for bubbles |
+| `src/glass.rs`, `src/glass/chat_tone.rs` | Live background, glass panels (gradient, specular rim, refraction halo, shadow; controls inside a glass panel become plain fills, never glass on glass), buttons, fields, avatars, glass behind egui menus and tooltips, accessibility modes, the open chat's theme colours for bubbles; the light direction tilts with the pointer ("dynamic glass") and the theme crossfades |
 | `src/glass/palette.rs` | Telegram's peer colours: the 7 built-in name colours, the server's extra and profile colours, multi-tone stripes |
 | `src/app.rs` | `App`: state, events (`push_event`), user actions (`apply`), the frame loop |
 | `src/app/history.rs`, `src/app/bubbles.rs` | The open chat: history, header, overlays; drawing bubbles, albums, media cards, reactions |
@@ -217,6 +217,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/userqr.rs`, `src/draw.rs` | QR code of a public username in six designs, drawn on the CPU (`vello_cpu`): copy, save as PNG |
 | `src/app/layout.rs` | Window layout modes: narrow (one column), normal, wide (chat info as a third column) |
 | `src/app/motion.rs` | Spring animations (Apple-style, 150–350 ms): new bubbles, the folder tab capsule and list slide, column transitions; "Reduce motion" snaps them |
+| `src/app/theme.rs` | Which of light/dark is in force: Auto-Night Mode (off, follow system, or a nightly schedule), the day/night crossfade, and the pointer-driven "dynamic glass" light |
 | `src/app/hotkeys.rs` | Keyboard shortcuts |
 | `src/app/a11y.rs` | Accessibility: screen reader names for chat rows, messages and dialogs (AccessKit), the keyboard focus ring, Esc and arrows in menus, focus trapped inside open dialogs |
 | `src/app/outbox.rs` | Send queue: pending/failed bubbles, retries with backoff |

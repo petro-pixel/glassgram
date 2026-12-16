@@ -10,6 +10,16 @@ pub enum Theme {
     Light,
 }
 
+/// Auto-Night Mode, as in Telegram Desktop: switch between the day (light) and night (dark) themes
+/// on their own. `Off` — the manual `Theme` decides; `System` — follow the desktop scheme; `Scheduled`
+/// — dark inside the nightly window, light outside it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AutoNight {
+    Off,
+    System,
+    Scheduled,
+}
+
 /// How tall chat list rows are.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Density {
@@ -126,6 +136,12 @@ impl AutoDownload {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub theme: Theme,
+    /// Auto-Night Mode: when not `Off`, it overrides `theme` and picks light/dark itself.
+    pub auto_night: AutoNight,
+    /// The nightly dark window for `AutoNight::Scheduled`, as minutes of the day (local time);
+    /// `from > to` means the window runs past midnight (the default, 22:00 → 07:00).
+    pub night_from: u16,
+    pub night_to: u16,
     pub lang: crate::i18n::Lang,
     /// UI scale (multiplier on top of screen density).
     pub scale: f32,
@@ -193,7 +209,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { theme: Theme::System, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None, voice_speed: 1.0, music_speed: 1.0, volume: 1.0, update_check: true, skip_version: String::new() }
+        Self { theme: Theme::System, auto_night: AutoNight::Off, night_from: 22 * 60, night_to: 7 * 60, lang: crate::i18n::Lang::System, scale: 1.0, notifications: true, sound: true, autoplay: true, proxy: String::new(), proxies: Vec::new(), passcode: String::new(), lock_minutes: 0, camera: String::new(), folders_side: false, text_size: 15.0, ctrl_enter: false, loop_stickers: true, suggest_stickers: true, large_emoji: true, emoji_tone: 0, emoji_tones: Vec::new(), recent_emoji: Vec::new(), density: Density::Standard, cache_limit_gb: 0, autodl: AutoDownload::default(), reduce_transparency: false, increase_contrast: false, reduce_motion: false, wallpaper: crate::wallpaper::Spec::Live, skip_translate: Vec::new(), spellcheck: true, spell_langs: None, voice_speed: 1.0, music_speed: 1.0, volume: 1.0, update_check: true, skip_version: String::new() }
     }
 }
 
@@ -226,6 +242,15 @@ impl Settings {
                         _ => Theme::System,
                     }
                 }
+                "auto_night" => {
+                    s.auto_night = match v {
+                        "system" => AutoNight::System,
+                        "scheduled" => AutoNight::Scheduled,
+                        _ => AutoNight::Off,
+                    }
+                }
+                "night_from" => s.night_from = v.parse().ok().filter(|m| *m < 1440).unwrap_or(s.night_from),
+                "night_to" => s.night_to = v.parse().ok().filter(|m| *m < 1440).unwrap_or(s.night_to),
                 "scale" => s.scale = v.parse().unwrap_or(1.0f32).clamp(0.5, 2.0),
                 "notifications" => s.notifications = flag,
                 "sound" => s.sound = flag,
@@ -282,13 +307,20 @@ impl Settings {
         let _ = std::fs::create_dir_all(&dir);
         let b = |v: bool| if v { "1" } else { "0" };
         let text = format!(
-            "lang={}\ntheme={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\nvoice_speed={}\nmusic_speed={}\nvolume={}\nupdate_check={}\nskip_version={}\n{}",
+            "lang={}\ntheme={}\nauto_night={}\nnight_from={}\nnight_to={}\nscale={}\nnotifications={}\nautoplay={}\nproxy={}\npasscode={}\nlock_minutes={}\ncamera={}\nfolders_side={}\ntext_size={}\nctrl_enter={}\nloop_stickers={}\nsuggest_stickers={}\ndensity={}\ncache_limit_gb={}\nautodl={}\nreduce_transparency={}\nincrease_contrast={}\nreduce_motion={}\nwallpaper={}\nsound={}\nproxies={}\nskip_translate={}\nspellcheck={}\nlarge_emoji={}\nemoji_tone={}\nemoji_tones={}\nrecent_emoji={}\nvoice_speed={}\nmusic_speed={}\nvolume={}\nupdate_check={}\nskip_version={}\n{}",
             self.lang.code(),
             match self.theme {
                 Theme::System => "system",
                 Theme::Dark => "dark",
                 Theme::Light => "light",
             },
+            match self.auto_night {
+                AutoNight::Off => "off",
+                AutoNight::System => "system",
+                AutoNight::Scheduled => "scheduled",
+            },
+            self.night_from,
+            self.night_to,
             self.scale,
             b(self.notifications),
             b(self.autoplay),

@@ -210,6 +210,22 @@ pub(super) fn hint(ui: &mut Ui, text: &str) {
     ui.label(egui::RichText::new(text).color(ink_dim()).size(12.5));
 }
 
+/// A `HH:MM` row with ⌄ / ⌃ steppers (30-minute steps, wrapping), for the Auto-Night schedule.
+fn time_row(ui: &mut Ui, label: &str, minutes: &mut u16) {
+    let (rect, _) = ui.allocate_exact_size(vec2(248.0, 38.0), Sense::hover());
+    let down = Rect::from_min_size(pos2(rect.left() + 112.0, rect.center().y - 15.0), vec2(30.0, 30.0));
+    let up = Rect::from_min_size(pos2(rect.left() + 206.0, rect.center().y - 15.0), vec2(30.0, 30.0));
+    if glass::icon_button(ui, down, ("night-down", label), Icon::ChevronDown, false, true).on_hover_text(l!("Раніше", "Earlier")).clicked() {
+        *minutes = (*minutes + 1440 - 30) % 1440;
+    }
+    if glass::icon_button(ui, up, ("night-up", label), Icon::ChevronUp, false, true).on_hover_text(l!("Пізніше", "Later")).clicked() {
+        *minutes = (*minutes + 30) % 1440;
+    }
+    let p = ui.painter();
+    p.text(pos2(rect.left() + 4.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.5), ink());
+    p.text(pos2(rect.left() + 161.0, rect.center().y), Align2::CENTER_CENTER, format!("{:02}:{:02}", *minutes / 60, *minutes % 60), FontId::proportional(15.0), ink());
+}
+
 fn field(ui: &mut Ui, text: &mut String, placeholder: &str) -> egui::Response {
     let r = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover()).0;
     glass::text_field(ui, r, text, placeholder, false)
@@ -556,6 +572,24 @@ impl App {
             section_title(ui, l!("Тема", "Theme"));
             let themes = [(settings::Theme::System, l!("Як у системі", "System")), (settings::Theme::Dark, l!("Темна", "Dark")), (settings::Theme::Light, l!("Світла", "Light"))];
             choice(ui, "theme", &mut self.settings.theme, &themes, 122.0);
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(l!("Автоматична зміна теми", "Auto-Night Mode")).size(13.0).color(ink_dim()));
+            let modes = [
+                (settings::AutoNight::Off, l!("Вимкнено", "Off")),
+                (settings::AutoNight::System, l!("Як у системі", "System")),
+                (settings::AutoNight::Scheduled, l!("За розкладом", "Scheduled")),
+            ];
+            choice(ui, "auto-night", &mut self.settings.auto_night, &modes, 122.0);
+            match self.settings.auto_night {
+                settings::AutoNight::Scheduled => {
+                    ui.add_space(4.0);
+                    time_row(ui, l!("Темна з", "Dark from"), &mut self.settings.night_from);
+                    time_row(ui, l!("до", "until"), &mut self.settings.night_to);
+                    hint(ui, l!("Темна тема вмикається у ці години, світла — решту часу.", "The dark theme turns on during these hours, the light one the rest of the time."));
+                }
+                settings::AutoNight::System => hint(ui, l!("Тема слідує за оформленням системи.", "The theme follows the system scheme.")),
+                settings::AutoNight::Off => {}
+            }
             ui.add_space(10.0);
             self.background_section(ui);
             ui.add_space(10.0);

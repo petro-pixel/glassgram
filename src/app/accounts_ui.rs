@@ -144,12 +144,14 @@ impl App {
             self.accounts_menu.open = false;
             return;
         }
-        let rows = self.accounts.list.len() as f32 + 1.0;
+        // One row per account, then "Add account", then the quick day/night toggle.
+        let rows = self.accounts.list.len() as f32 + 2.0;
         let rect = Rect::from_min_size(self.accounts_menu.anchor.left_bottom() + vec2(-6.0, 8.0), vec2(260.0, rows * 44.0 + 16.0));
         glass::glass(ui.painter(), rect, Glass::panel(20.0).with_shadow());
         ui.interact(rect, ui.scope_id().with("accounts-panel"), Sense::CLICK);
         let mut pick = None;
         let mut add = false;
+        let mut toggle = false;
         let mut y = rect.top() + 8.0;
         for a in &self.accounts.list {
             let r = Rect::from_min_size(pos2(rect.left() + 8.0, y), vec2(rect.width() - 16.0, 40.0));
@@ -179,7 +181,29 @@ impl App {
         if glass::button(ui, r, "account-add", l!("Додати акаунт", "Add account"), false, true).clicked() {
             add = true;
         }
-        if self.demo && (pick.is_some() || add) {
+        y += 44.0;
+        // Quick day/night toggle, as the moon in Telegram Desktop's main menu. The label names where
+        // a click goes, not the theme now.
+        let tr = Rect::from_min_size(pos2(rect.left() + 8.0, y), vec2(rect.width() - 16.0, 40.0));
+        let (icon, label) = if glass::is_light() { (Icon::Moon, l!("Нічний режим", "Night mode")) } else { (Icon::Sun, l!("Денний режим", "Day mode")) };
+        let resp = ui.interact(tr, ui.scope_id().with("theme-toggle"), Sense::click());
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let p = ui.painter();
+        if resp.hovered() {
+            p.rect_filled(tr, 12.0, glass::veil(16));
+        }
+        icons::draw(p, Rect::from_center_size(pos2(tr.left() + 20.0, tr.center().y), vec2(18.0, 18.0)), icon, ink());
+        p.galley(pos2(tr.left() + 44.0, tr.center().y - 9.0), elided(ui, label, 14.5, ink(), tr.width() - 56.0), ink());
+        a11y::button(&resp, label);
+        if resp.clicked() {
+            toggle = true;
+        }
+        if toggle {
+            self.accounts_menu.open = false;
+            self.toggle_theme();
+        } else if self.demo && (pick.is_some() || add) {
             self.accounts_menu.open = false;
             self.toast = Some((l!("У демо-режимі акаунти не перемикаються", "Accounts can't be switched in demo mode").into(), 0.0, true));
         } else if let Some(id) = pick {

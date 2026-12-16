@@ -42,6 +42,7 @@ mod spellcheck;
 mod proxy;
 mod outbox;
 mod settings_pages;
+mod theme;
 mod chatlist;
 mod sponsored;
 mod notify;
@@ -616,6 +617,8 @@ pub struct App {
     layout: layout::Layout,
     /// Springs that outlive a frame: new bubbles, the folder switch.
     motion: motion::Motion,
+    /// The light/dark crossfade (Auto-Night Mode, the quick toggle).
+    theme: theme::ThemeAnim,
     comments: Option<CommentsView>,
     /// Public chats from the global search by name.
     public_hits: Vec<ChatInfo>,
@@ -948,6 +951,7 @@ impl App {
             forum: forum::Forum::default(),
             layout: layout::Layout::default(),
             motion: motion::Motion::default(),
+            theme: theme::ThemeAnim::default(),
             comments: None,
             public_hits: Vec::new(),
             export_ask: None,
@@ -1791,19 +1795,22 @@ impl eframe::App for App {
         self.tray_events();
         self.take_profile_photos();
         self.take_chat_photos();
-        let light = match self.settings.theme {
-            settings::Theme::Light => true,
-            settings::Theme::Dark => false,
-            settings::Theme::System => ui.ctx().system_theme() == Some(egui::Theme::Light),
-        };
+        let now = ui.input(|i| i.time);
+        // Theme: what is wanted (Auto-Night Mode included), crossfaded toward.
+        let want = self.want_light(ui.ctx());
+        let (light, mix, curtain) = self.theme.tick(want, now, self.settings.reduce_motion);
+        glass::set_theme_mix(mix);
         glass::set_msg_font(self.settings.text_size);
         let s = &self.settings;
         let access = glass::set_access(s.reduce_transparency, s.increase_contrast, s.reduce_motion);
         if light != glass::is_light() || access {
             apply_theme(ui.ctx(), light);
         }
+        // "Dynamic glass": the specular light tilts with the pointer and drifts slowly.
+        let win = ui.max_rect();
+        self.update_light_dir(ui.ctx(), win, now);
+        self.paint_theme_curtain(ui.ctx(), win, mix, curtain);
 
-        let now = ui.input(|i| i.time);
         self.pump_outbox(now);
         self.lang_pack_tick(now);
         if self.chats_dirty && now - self.chats_saved_at > CHATS_SAVE_EVERY {

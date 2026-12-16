@@ -64,7 +64,8 @@ struct PanelU {
     adapt: f32,
     /// A scroll edge rather than a panel: 1 fades out downward, -1 upward.
     edge: f32,
-    _pad: [f32; 2],
+    /// Direction the light comes from (normalised, y down): the glint tilts with the pointer.
+    light_dir: [f32; 2],
 }
 
 /// How a glass panel looks: what `glass.rs` hands the shader.
@@ -190,7 +191,7 @@ pub fn install(cc: &eframe::CreationContext<'_>) -> bool {
     true
 }
 
-pub fn background_callback(rect: Rect, time: f32, light: bool) -> egui::PaintCallback {
+pub fn background_callback(rect: Rect, time: f32, light: f32) -> egui::PaintCallback {
     egui_wgpu::Callback::new_paint_callback(rect, BgCallback { time, light })
 }
 
@@ -595,7 +596,8 @@ fn fullscreen_pass(enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, pip
 
 struct BgCallback {
     time: f32,
-    light: bool,
+    /// 0 dark … 1 light; a fraction while a theme change crossfades.
+    light: f32,
 }
 
 impl CallbackTrait for BgCallback {
@@ -611,7 +613,7 @@ impl CallbackTrait for BgCallback {
         gpu.panel_count = 0;
         gpu.ensure_targets(device, queue, screen.size_in_pixels);
         let size = screen.size_in_pixels;
-        queue.write_buffer(&gpu.bg_ubuf, 0, bytemuck::bytes_of(&BgU { size: [size[0] as f32, size[1] as f32], time: self.time, light: if self.light { 1.0 } else { 0.0 } }));
+        queue.write_buffer(&gpu.bg_ubuf, 0, bytemuck::bytes_of(&BgU { size: [size[0] as f32, size[1] as f32], time: self.time, light: self.light }));
         let layer = WALL.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(layer) = &layer {
             gpu.ensure_wall(device, queue, layer);
@@ -698,7 +700,7 @@ impl CallbackTrait for PanelCallback {
             tint: self.look.tint.to_srgba_unmultiplied().map(|c| c as f32 / 255.0),
             adapt: self.look.adapt,
             edge: self.look.edge,
-            _pad: [0.0; 2],
+            light_dir: { let d = crate::glass::light(); [d.x, d.y] },
         };
         queue.write_buffer(&gpu.panel_ubuf, idx as u64 * PANEL_STRIDE, bytemuck::bytes_of(&u));
         self.idx.store(idx, Ordering::Relaxed);
