@@ -42,6 +42,7 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             app.push_event(Ev::Chatlist(Chatlist { action, title: "Rust Community".into(), emoticon: "🦀".into(), chats, already: 0 }));
         }
         Cmd::ApplyChatlist { .. } => app.push_event(Ev::Notice(crate::i18n::l!("Зміни збережено", "Changes saved").into())),
+        Cmd::ShareFolder(_) => app.push_event(Ev::FolderInvite("https://t.me/addlist/DemoFolder0".into())),
         _ => {}
     }
 }

@@ -817,6 +817,8 @@ pub enum Cmd {
     AskLeaveChatlist(i32),
     /// Join, update or leave a shared folder with the ticked chats.
     ApplyChatlist { action: ChatlistAction, peers: Vec<PeerId> },
+    /// Export one of our folders as a `t.me/addlist/…` link (`chatlists.exportChatlistInvite`).
+    ShareFolder(i32),
     /// A chat's boost level (`premium.getBoostsStatus`) and our slots (`premium.getMyBoosts`).
     LoadBoosts(PeerId),
     /// Boost `peer` with these slots, moving them from other chats (`premium.applyBoost`).
@@ -1231,6 +1233,8 @@ pub enum Ev {
     JoinRequests { peer: PeerId, list: Vec<JoinRequest> },
     /// A shared folder box to show.
     Chatlist(Chatlist),
+    /// A folder's freshly exported share link (`t.me/addlist/…`).
+    FolderInvite(String),
     BoostStatus { peer: PeerId, status: BoostStatus },
     /// Our boost slots; empty without Premium.
     MyBoosts(Vec<BoostSlot>),
@@ -1552,7 +1556,7 @@ impl Worker {
             cmd @ (Cmd::LoadAdminLog { .. } | Cmd::SetSignatures { .. } | Cmd::LoadDiscussionGroups(_) | Cmd::SetDiscussionGroup { .. }) => self.admin_cmd(cmd).await,
             cmd @ (Cmd::LoadParticipants { .. } | Cmd::EditAdmin { .. } | Cmd::RestrictMember { .. } | Cmd::BanMember { .. } | Cmd::UnbanMember { .. }) => self.manage_cmd(cmd).await,
             cmd @ (Cmd::LoadInviteLinks(_) | Cmd::SaveInviteLink { .. } | Cmd::RevokeInviteLink { .. } | Cmd::DeleteInviteLink { .. } | Cmd::DeleteRevokedInvites(_) | Cmd::LoadJoinRequests(_) | Cmd::AnswerJoinRequest { .. }) => self.invites_cmd(cmd).await,
-            cmd @ (Cmd::CheckChatlist(_) | Cmd::CheckChatlistUpdates(_) | Cmd::AskLeaveChatlist(_) | Cmd::ApplyChatlist { .. }) => self.chatlists_cmd(cmd).await,
+            cmd @ (Cmd::CheckChatlist(_) | Cmd::CheckChatlistUpdates(_) | Cmd::AskLeaveChatlist(_) | Cmd::ApplyChatlist { .. } | Cmd::ShareFolder(_)) => self.chatlists_cmd(cmd).await,
             cmd @ (Cmd::EditMedia { .. } | Cmd::PhotoForEdit { .. }) => self.edit_media_cmd(cmd).await,
             cmd @ (Cmd::Send { .. } | Cmd::SendSticker { .. } | Cmd::Forward { .. } | Cmd::Edit { .. } | Cmd::Delete { .. } | Cmd::React { .. } | Cmd::Vote { .. }) => self.send_cmd(cmd).await,
             cmd @ (Cmd::RequestCode(..) | Cmd::SubmitCode(..) | Cmd::SetUpLoginEmail(..) | Cmd::ResetLoginEmail | Cmd::SubmitPassword(..) | Cmd::QrLogin | Cmd::QrPassword(..) | Cmd::QrSuccess(..) | Cmd::Logout) => self.login_cmd(cmd).await,

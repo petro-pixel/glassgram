@@ -38,6 +38,39 @@ impl App {
         }
     }
 
+    /// The box with a folder's freshly exported share link: copy it or close.
+    pub(super) fn folder_invite_view(&mut self, ui: &mut Ui) {
+        let Some(url) = self.folder_invite.clone() else { return };
+        let screen = ui.max_rect();
+        ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(90));
+        ui.interact(screen, ui.scope_id().with("folder-invite-bg"), Sense::CLICK);
+        let w = 400.0;
+        let url_g = ui.painter().layout(url.clone(), FontId::monospace(12.5), ink(), w - 56.0);
+        let h = 18.0 + 26.0 + 10.0 + url_g.size().y + 20.0 + 20.0 + 34.0 + 18.0;
+        let rect = Rect::from_center_size(screen.center(), vec2(w, h));
+        glass::glass(ui.painter(), rect, Glass::panel(24.0).with_shadow());
+        let inner = rect.shrink(18.0);
+        ui.painter().text(inner.left_top(), Align2::LEFT_TOP, l!("Посилання на папку", "Folder link"), FontId::proportional(17.0), ink());
+        let mut y = inner.top() + 30.0;
+        ui.painter().galley(pos2(inner.left(), y), ui.painter().layout(l!("Будь-хто з посиланням зможе додати чати цієї папки.", "Anyone with the link can add this folder's chats.").to_owned(), FontId::proportional(13.0), ink_dim(), inner.width()), ink_dim());
+        y += 34.0;
+        let chip = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), url_g.size().y + 20.0));
+        ui.painter().rect_filled(chip, 12.0, glass::veil(22));
+        ui.painter().galley(chip.min + vec2(10.0, 10.0), url_g, ink());
+        y = chip.bottom() + 12.0;
+        let half = (inner.width() - 8.0) / 2.0;
+        let close = glass::button(ui, Rect::from_min_size(pos2(inner.left(), y), vec2(half, 34.0)), "folder-invite-close", l!("Закрити", "Close"), false, true).clicked();
+        let copy = glass::button(ui, Rect::from_min_size(pos2(inner.right() - half, y), vec2(half, 34.0)), "folder-invite-copy", l!("Копіювати", "Copy"), true, true).clicked();
+        let esc = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+        if copy {
+            self.ctx.copy_text(url);
+            self.toast = Some((l!("Посилання скопійовано", "Link copied").into(), 0.0, true));
+        }
+        if copy || close || esc {
+            self.folder_invite = None;
+        }
+    }
+
     pub(super) fn chatlist_view(&mut self, ui: &mut Ui) {
         let Some(b) = &mut self.chatlist_box else { return };
         let screen = ui.max_rect();

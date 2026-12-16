@@ -462,6 +462,8 @@ enum FolderMenu {
     Delete(i32),
     /// A shared folder: look for chats its owner added.
     Updates(i32),
+    /// Export the folder as a `t.me/addlist/…` link to share.
+    Share(i32),
 }
 
 /// Longest folder name Telegram accepts.
@@ -765,6 +767,8 @@ pub struct App {
     opening: Option<confirm::Opening>,
     /// A pending "Telegram Premium" offer box: the sentence naming what needs Premium.
     premium_offer: Option<String>,
+    /// A folder's freshly exported `t.me/addlist/…` link, shown in a copy box.
+    folder_invite: Option<String>,
     /// Start parameters from `t.me/<bot>?start=` links, until Start is pressed in that bot chat.
     bot_start: HashMap<PeerId, String>,
     /// "Edit group / channel" box and the photos picked in it.
@@ -1054,6 +1058,7 @@ impl App {
             bot_start: HashMap::new(),
             opening: None,
             premium_offer: None,
+            folder_invite: None,
             report: None,
             user_qr: Default::default(),
             account_actions: Default::default(),
@@ -1267,6 +1272,7 @@ impl App {
             Ev::SendAs { peer, peers, current } => self.on_send_as(peer, peers, current),
             ev @ (Ev::Participants { .. } | Ev::ParticipantsChanged(_) | Ev::InviteLinks { .. } | Ev::JoinRequests { .. }) => self.manage_event(ev),
             Ev::Chatlist(list) => self.on_chatlist(list),
+            Ev::FolderInvite(url) => self.folder_invite = Some(url),
             Ev::CacheUsage(usage) => self.on_cache_usage(usage),
             Ev::AccountTtl(days) => self.on_account_ttl(days),
             ev @ (Ev::Countries(_) | Ev::ChangePhoneCode { .. } | Ev::PhoneChanged(_) | Ev::AccountDeleted | Ev::AccountActionFailed(_)) => self.account_actions_event(ev),
@@ -1879,6 +1885,7 @@ impl eframe::App for App {
         self.info_confirm_view(ui);
         self.opening_view(ui);
         self.premium_view(ui);
+        self.folder_invite_view(ui);
         self.web_app_ask_view(ui);
         self.attach_ask_view(ui);
         self.url_auth_view(ui);

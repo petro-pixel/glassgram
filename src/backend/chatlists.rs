@@ -84,6 +84,27 @@ impl Worker {
                 self.load_folders().await?;
                 self.load_dialogs().await?;
             }
+            Cmd::ShareFolder(id) => {
+                // The folder's chats and title straight from the server's filter.
+                let tl::enums::messages::DialogFilters::Filters(f) = client.invoke(&tl::functions::messages::GetDialogFilters {}).await.map_err(err)?;
+                let found = f.filters.into_iter().find_map(|flt| match flt {
+                    tl::enums::DialogFilter::Filter(flt) if flt.id == id => {
+                        let tl::enums::TextWithEntities::Entities(t) = flt.title;
+                        let mut peers: Vec<tl::enums::InputPeer> = flt.pinned_peers.into_iter().chain(flt.include_peers).collect();
+                        // Only groups and channels can go in a shared folder; private chats can't.
+                        peers.retain(|p| matches!(p, tl::enums::InputPeer::Channel(_) | tl::enums::InputPeer::Chat(_)));
+                        Some((t.text, peers))
+                    }
+                    _ => None,
+                });
+                let Some((title, peers)) = found.filter(|(_, p)| !p.is_empty()) else {
+                    self.out.send(Ev::Notice(l!("У папці немає груп чи каналів, якими можна поділитися", "The folder has no groups or channels that can be shared").into()));
+                    return Ok(());
+                };
+                let tl::enums::chatlists::ExportedChatlistInvite::Invite(res) = client.invoke(&tl::functions::chatlists::ExportChatlistInvite { chatlist: input(id), title, peers }).await.map_err(err)?;
+                let tl::enums::ExportedChatlistInvite::Invite(invite) = res.invite;
+                self.out.send(Ev::FolderInvite(invite.url));
+            }
             _ => {}
         }
         Ok(())

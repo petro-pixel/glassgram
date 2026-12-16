@@ -190,6 +190,9 @@ impl App {
             if glass::menu_button(ui, Icon::Pencil, l!("Редагувати папку", "Edit folder")).clicked() {
                 *menu = Some(FolderMenu::Edit(fid));
             }
+            if !shared && glass::menu_button(ui, Icon::Link, l!("Поділитися папкою", "Share folder")).clicked() {
+                *menu = Some(FolderMenu::Share(fid));
+            }
             if glass::menu_button(ui, Icon::Trash, l!("Видалити папку", "Delete folder")).clicked() {
                 *menu = Some(FolderMenu::Delete(fid));
             }
@@ -209,6 +212,7 @@ impl App {
             }
             Some(FolderMenu::Delete(id)) => self.delete_folder(id),
             Some(FolderMenu::Updates(id)) => self.send(Cmd::CheckChatlistUpdates(id)),
+            Some(FolderMenu::Share(id)) => self.send(Cmd::ShareFolder(id)),
             None => {}
         }
     }
