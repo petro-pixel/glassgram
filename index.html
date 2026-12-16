@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glassgram — a Telegram desktop client in Rust with a Liquid Glass interface</title>
+<meta name="description" content="Glassgram is a free, open-source desktop Telegram client written in Rust, with a Liquid Glass style interface. Windows and Linux (Flatpak). Десктопний клієнт Telegram на Rust.">
+<link rel="canonical" href="https://petro-pixel.github.io/glassgram/">
+<link rel="icon" type="image/png" href="packaging/icons/glassgram-128.png">
+<link rel="apple-touch-icon" href="packaging/icons/glassgram-256.png">
+<meta property="og:title" content="Glassgram — Telegram with a Liquid Glass interface">
+<meta property="og:description" content="A free, open-source desktop Telegram client in Rust.">
+<meta property="og:image" content="https://petro-pixel.github.io/glassgram/assets/screenshots/dark-en.png">
+<meta property="og:url" content="https://petro-pixel.github.io/glassgram/">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+@font-face { font-family: Ubuntu; src: url(assets/fonts/Ubuntu-Regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Ubuntu; src: url(assets/fonts/Ubuntu-Bold.ttf) format("truetype"); font-weight: 700; font-display: swap; }
+
+:root {
+  --bg: #0b0a1a;
+  --ink: #f4f3ff;
+  --ink-dim: rgba(244, 243, 255, .68);
+  --glass: rgba(255, 255, 255, .08);
+  --glass-edge: rgba(255, 255, 255, .18);
+  --glass-hi: rgba(255, 255, 255, .28);
+  --accent: #5b8cff;
+  --accent-2: #8a5bff;
+  --shadow: 0 20px 60px rgba(0, 0, 0, .45);
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #eef0fb;
+  --ink: #17162b;
+  --ink-dim: rgba(23, 22, 43, .66);
+  --glass: rgba(255, 255, 255, .55);
+  --glass-edge: rgba(255, 255, 255, .85);
+  --glass-hi: rgba(255, 255, 255, .95);
+  --shadow: 0 20px 60px rgba(60, 50, 120, .18);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; min-height: 100vh;
+  font: 400 16px/1.55 Ubuntu, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--bg);
+  overflow-x: hidden;
+  transition: background .3s, color .3s;
+}
+a { color: inherit; }
+
+/* Slowly drifting colour blobs: the "content" the glass floats over */
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+.blob { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .55; animation: drift 26s ease-in-out infinite alternate; }
+.b1 { width: 46vw; height: 46vw; left: -10vw; top: -8vw; background: #ff7a3d; }
+.b2 { width: 40vw; height: 40vw; right: -8vw; top: 10vh; background: #3dd6c6; animation-delay: -8s; }
+.b3 { width: 50vw; height: 50vw; left: 20vw; bottom: -25vw; background: #7a3dff; animation-delay: -16s; }
+.b4 { width: 28vw; height: 28vw; left: 8vw; top: 55vh; background: #ff3da8; animation-delay: -4s; }
+:root[data-theme="light"] .blob { opacity: .35; }
+@keyframes drift { to { transform: translate(6vw, 4vh) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .blob { animation: none; } html { scroll-behavior: auto; } }
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: color-mix(in srgb, var(--bg) 92%, var(--ink)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+.wrap { width: min(1120px, 100% - 32px); margin: 0 auto; }
+
+/* Top bar */
+header { position: sticky; top: 12px; z-index: 10; margin-top: 12px; }
+.bar { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 28px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; text-decoration: none; margin-right: auto; }
+.brand img { width: 32px; height: 32px; border-radius: 9px; }
+.bar nav { display: flex; gap: 4px; }
+.bar nav a { text-decoration: none; color: var(--ink-dim); padding: 8px 12px; border-radius: 18px; font-size: 15px; }
+.bar nav a:hover { color: var(--ink); background: var(--glass); }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; height: 40px; padding: 0 12px; border-radius: 20px; border: 1px solid var(--glass-edge); background: var(--glass); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; text-decoration: none; transition: transform .15s, background .2s; }
+.pill:hover { background: var(--glass-edge); }
+.pill:active { transform: scale(.96); }
+.pill svg { width: 18px; height: 18px; }
+
+/* Hero */
+.hero { text-align: center; padding: 72px 0 40px; }
+.hero .icon { width: 112px; height: 112px; border-radius: 28px; box-shadow: 0 18px 50px rgba(91, 140, 255, .35); }
+h1 { font-size: clamp(40px, 7vw, 72px); line-height: 1.05; margin: 22px 0 14px; letter-spacing: -.02em; }
+h1 .shine { background: linear-gradient(100deg, #9fb8ff, #c89bff 40%, #7fe7dc 75%, #ffb38a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { font-size: clamp(17px, 2.2vw, 21px); color: var(--ink-dim); max-width: 640px; margin: 0 auto 32px; }
+
+.cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
+.download {
+  display: inline-flex; align-items: center; gap: 12px;
+  padding: 16px 28px; border-radius: 32px; text-decoration: none;
+  color: #fff; font-size: 18px; font-weight: 700;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border: 1px solid rgba(255, 255, 255, .35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 14px 40px rgba(91, 110, 255, .45);
+  transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), box-shadow .2s;
+}
+.download:hover { transform: translateY(-2px) scale(1.02); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 20px 50px rgba(91, 110, 255, .6); }
+.download:active { transform: scale(.97); }
+.download svg { width: 22px; height: 22px; }
+.download small { display: block; font-size: 13px; font-weight: 400; opacity: .85; }
+.secondary { padding: 16px 22px; border-radius: 32px; text-decoration: none; font-size: 16px; display: inline-flex; gap: 8px; align-items: center; }
+.secondary svg { width: 20px; height: 20px; }
+.meta { margin-top: 16px; font-size: 14px; color: var(--ink-dim); }
+.meta a { color: var(--ink-dim); }
+
+/* Screenshot */
+.shot { margin: 40px auto 0; padding: 10px; border-radius: 28px; max-width: 1000px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 18px; aspect-ratio: 1120 / 740; }
+
+/* Sections */
+section { padding: 72px 0 0; }
+h2 { font-size: clamp(28px, 4vw, 40px); margin: 0 0 8px; text-align: center; letter-spacing: -.01em; }
+.sub { text-align: center; color: var(--ink-dim); margin: 0 auto 32px; max-width: 620px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+.card { border-radius: 24px; padding: 22px; }
+.card .ic { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: linear-gradient(135deg, rgba(91, 140, 255, .35), rgba(138, 91, 255, .35)); border: 1px solid var(--glass-edge); margin-bottom: 14px; }
+.card .ic svg { width: 22px; height: 22px; }
+.card h3 { margin: 0 0 6px; font-size: 18px; }
+.card p { margin: 0; color: var(--ink-dim); font-size: 15px; }
+
+.progress { border-radius: 24px; padding: 22px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 16px; }
+.progress .num { font-size: 40px; font-weight: 700; }
+.progress .track { flex: 1 1 260px; height: 12px; border-radius: 6px; background: var(--glass); border: 1px solid var(--glass-edge); overflow: hidden; }
+.progress .fill { height: 100%; width: 81%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.progress a { color: var(--ink-dim); font-size: 15px; }
+
+.platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.platform { border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+.platform h3 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.platform h3 svg { width: 24px; height: 24px; }
+.platform p { margin: 0; color: var(--ink-dim); font-size: 15px; }
+.platform .btn { align-self: flex-start; margin-top: auto; }
+code, pre { font-family: ui-monospace, "Ubuntu Mono", Menlo, Consolas, monospace; font-size: 13.5px; }
+pre { margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(0, 0, 0, .28); overflow-x: auto; white-space: pre; }
+:root[data-theme="light"] pre { background: rgba(23, 22, 43, .07); }
+
+footer { padding: 80px 0 40px; text-align: center; color: var(--ink-dim); font-size: 14px; }
+footer p { margin: 6px 0; }
+footer .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 18px; }
+
+/* Language: show only the current one */
+:root[lang="en"] [lang="uk"]:not(html), :root[lang="uk"] [lang="en"]:not(html) { display: none !important; }
+
+@media (max-width: 720px) {
+  .bar nav { display: none; }
+  .hero { padding-top: 48px; }
+}
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div></div>
+
+<header class="wrap">
+  <div class="bar glass">
+    <a class="brand" href="#top"><img src="packaging/icons/glassgram-128.png" alt="">Glassgram</a>
+    <nav>
+      <a href="#features"><span lang="en">Features</span><span lang="uk">Можливості</span></a>
+      <a href="#download"><span lang="en">Download</span><span lang="uk">Завантажити</span></a>
+      <a href="https://github.com/petro-pixel/glassgram">GitHub</a>
+    </nav>
+    <button class="pill" id="lang" type="button" aria-label="Мова / Language"><span lang="en">UA</span><span lang="uk">EN</span></button>
+    <button class="pill" id="theme" type="button" aria-label="Theme">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="wrap" id="top">
+  <div class="hero">
+    <img class="icon" src="packaging/icons/glassgram-256.png" alt="Glassgram">
+    <h1><span lang="en">Telegram, <span class="shine">made of glass</span></span><span lang="uk">Telegram <span class="shine">зі скла</span></span></h1>
+    <p class="lead">
+      <span lang="en">A free, open-source desktop Telegram client written in Rust — fast, native and wrapped in a Liquid Glass interface.</span>
+      <span lang="uk">Вільний десктопний клієнт Telegram з відкритим кодом, написаний на Rust: швидкий, нативний і в інтерфейсі «рідкого скла».</span>
+    </p>
+    <div class="cta">
+      <a class="download" id="dl" href="https://github.com/petro-pixel/glassgram/releases/latest">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
+        <span><span lang="en">Download</span><span lang="uk">Завантажити</span><small id="dl-for"></small></span>
+      </a>
+      <a class="secondary glass" href="https://github.com/petro-pixel/glassgram">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        <span lang="en">Source code</span><span lang="uk">Вихідний код</span>
+      </a>
+    </div>
+    <p class="meta">
+      <span id="ver">Windows · Linux</span> ·
+      <a href="#download"><span lang="en">other platforms</span><span lang="uk">інші платформи</span></a> ·
+      GPL-3.0
+    </p>
+    <div class="shot glass">
+      <img id="shot" src="assets/screenshots/dark-en.png" width="1120" height="740" alt="Glassgram: chat list and an open chat">
+    </div>
+  </div>
+
+  <section id="features">
+    <h2><span lang="en">Everything you use every day</span><span lang="uk">Усе, чим ви користуєтесь щодня</span></h2>
+    <p class="sub"><span lang="en">Structure and behaviour follow Telegram Desktop; the glass floats on top.</span><span lang="uk">Структура й поведінка — як у Telegram Desktop, а скло лежить зверху.</span></p>
+    <div class="grid">
+      <div class="card glass">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></div>
+        <h3><span lang="en">Chats, folders, forums</span><span lang="uk">Чати, папки, форуми</span></h3>
+        <p><span lang="en">Topics, channel comments, archive, pinning, drafts, scheduled and silent messages, live “typing…” statuses.</span><span lang="uk">Теми, коментарі в каналах, архів, закріплення, чернетки, відкладені й беззвучні повідомлення, статуси «друкує…».</span></p>
+      </div>
+      <div class="card glass">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></svg></div>
+        <h3><span lang="en">Media that just plays</span><span lang="uk">Медіа, що просто грає</span></h3>
+        <p><span lang="en">Photos, GIFs, round videos and stickers in the chat; a streaming video player with picture-in-picture; a music player bar.</span><span lang="uk">Фото, GIF, кружечки й стікери прямо в чаті; відеоплеєр з потоковим переглядом і «картинкою в картинці»; музичний плеєр.</span></p>
+      </div>
+      <div class="card glass">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M2 12h20"/><circle cx="12" cy="12" r="10"/></svg></div>
+        <h3><span lang="en">Real glass on the GPU</span><span lang="uk">Справжнє скло на GPU</span></h3>
+        <p><span lang="en">Blur and lensing are rendered by a wgpu shader, in dark and light themes, with “reduce transparency” respected.</span><span lang="uk">Розмиття й лінзування малює шейдер wgpu — у темній і світлій темах, з повагою до «зменшити прозорість».</span></p>
+      </div>
+      <div class="card glass">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg></div>
+        <h3><span lang="en">Several accounts</span><span lang="uk">Кілька акаунтів</span></h3>
+        <p><span lang="en">Sign in by phone or QR code with 2FA, switch accounts from the header, lock the app with a local passcode.</span><span lang="uk">Вхід за номером або QR-кодом з 2FA, перемикання акаунтів у заголовку, локальний код-пароль.</span></p>
+      </div>
+      <div class="card glass">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg></div>
+        <h3><span lang="en">Every Telegram language</span><span lang="uk">Усі мови Telegram</span></h3>
+        <p><span lang="en">Ukrainian and English built in; any language pack from Telegram Desktop switches on the fly, no restart.</span><span lang="uk">Українська й англійська вбудовані; будь-який мовний пакет Telegram Desktop вмикається одразу, без перезапуску.</span></p>
+      </div>
+      <div class="card glass">
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z"/></svg></div>
+        <h3><span lang="en">Offline-friendly &amp; private</span><span lang="uk">Працює офлайн, береже приватність</span></h3>
+        <p><span lang="en">Messages wait in a send queue that survives restarts; SOCKS5 and MTProto proxies; talks only to Telegram's servers.</span><span lang="uk">Повідомлення чекають у черзі, що переживає перезапуск; проксі SOCKS5 і MTProto; з'єднання лише з серверами Telegram.</span></p>
+      </div>
+    </div>
+    <div class="progress glass">
+      <div class="num">81%</div>
+      <div><span lang="en">of the roadmap is done — 132 features ready, 39 partial.</span><span lang="uk">дорожньої карти готово — 132 функції, ще 39 частково.</span></div>
+      <div class="track" aria-hidden="true"><div class="fill"></div></div>
+      <a href="ROADMAP.html"><span lang="en">Roadmap →</span><span lang="uk">Дорожня карта →</span></a>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2><span lang="en">Download</span><span lang="uk">Завантажити</span></h2>
+    <p class="sub"><span lang="en">Ready builds already contain the Telegram API keys and ffmpeg — just sign in with your phone number.</span><span lang="uk">Готові збірки вже містять ключі Telegram API та ffmpeg — лишається увійти за номером телефону.</span></p>
+    <div class="platforms">
+      <div class="platform glass">
+        <h3><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.5 4.5v7H3Zm8.5-1.1L21 3v8.5h-9.5ZM3 12.5h7.5v7L3 18.5Zm8.5 0H21V21l-9.5-1.4Z"/></svg>Windows</h3>
+        <p><span lang="en">Installer, signed through SignPath Foundation. Windows 10 and 11, 64-bit.</span><span lang="uk">Інсталятор, підписаний через SignPath Foundation. Windows 10 і 11, 64-біт.</span></p>
+        <a class="download btn" id="dl-win" href="https://github.com/petro-pixel/glassgram/releases/latest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
+          <span>.exe<small id="dl-win-size"></small></span>
+        </a>
+      </div>
+      <div class="platform glass">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9L12 21.75M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/></svg>Linux</h3>
+        <p><span lang="en">Flatpak bundle for any distribution. Install and run:</span><span lang="uk">Пакет Flatpak для будь-якого дистрибутива. Установлення й запуск:</span></p>
+        <pre>flatpak install --user Glassgram.flatpak
+flatpak run io.github.petro_pixel.Glassgram</pre>
+        <a class="download btn" id="dl-linux" href="https://github.com/petro-pixel/glassgram/releases/latest/download/Glassgram.flatpak">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
+          <span>.flatpak<small id="dl-linux-size"></small></span>
+        </a>
+      </div>
+      <div class="platform glass">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg><span lang="en">macOS &amp; from source</span><span lang="uk">macOS і з коду</span></h3>
+        <p><span lang="en">No ready macOS build yet — it builds from source with Rust (<code>brew install ffmpeg</code> for media).</span><span lang="uk">Готової збірки для macOS поки немає — її можна зібрати з коду через Rust (<code>brew install ffmpeg</code> для медіа).</span></p>
+        <pre>git clone https://github.com/petro-pixel/glassgram
+cd glassgram
+cargo run --release</pre>
+        <a class="pill btn" href="https://github.com/petro-pixel/glassgram#running-from-source"><span lang="en">Build instructions</span><span lang="uk">Як зібрати</span></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <div class="links">
+    <a class="pill" href="https://github.com/petro-pixel/glassgram/releases"><span lang="en">All releases</span><span lang="uk">Усі випуски</span></a>
+    <a class="pill" href="https://github.com/petro-pixel/glassgram/issues"><span lang="en">Report a bug</span><span lang="uk">Повідомити про помилку</span></a>
+    <a class="pill" href="https://ko-fi.com/K8Z3299QVD"><span lang="en">Support on Ko-fi</span><span lang="uk">Підтримати на Ko-fi</span></a>
+  </div>
+  <p>
+    <span lang="en">Glassgram is free software under GPL-3.0-or-later. It is not an official Telegram app.</span>
+    <span lang="uk">Glassgram — вільне ПЗ під GPL-3.0-or-later. Це не офіційний застосунок Telegram.</span>
+  </p>
+  <p>
+    <span lang="en">Free code signing provided by <a href="https://about.signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a> · <a href="https://github.com/petro-pixel/glassgram#code-signing-policy">Code signing policy</a></span>
+    <span lang="uk">Безплатний підпис коду від <a href="https://about.signpath.io/">SignPath.io</a>, сертифікат від <a href="https://signpath.org/">SignPath Foundation</a> · <a href="https://github.com/petro-pixel/glassgram/blob/main/README.uk.md#code-signing-policy">Політика підпису коду</a></span>
+  </p>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const store = (k, v) => { try { v === undefined ? v = localStorage.getItem(k) : localStorage.setItem(k, v); } catch (e) {} return v; };
+
+  // Language: saved choice, else the browser's
+  let lang = store("gg-lang") || ((navigator.languages || [navigator.language]).some(l => /^(uk|ru|be)\b/i.test(l)) ? "uk" : "en");
+  // Theme: saved choice, else the system's
+  let theme = store("gg-theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+  const shot = document.getElementById("shot");
+  const apply = () => {
+    root.lang = lang;
+    root.dataset.theme = theme;
+    shot.src = `assets/screenshots/${theme}-${lang}.png`;
+    shot.alt = lang === "uk" ? "Glassgram: список чатів і відкритий чат" : "Glassgram: chat list and an open chat";
+    renderDownload();
+  };
+  document.getElementById("lang").onclick = () => { lang = lang === "uk" ? "en" : "uk"; store("gg-lang", lang); apply(); };
+  document.getElementById("theme").onclick = () => { theme = theme === "dark" ? "light" : "dark"; store("gg-theme", theme); apply(); };
+
+  // The main button points at the build for the visitor's OS
+  const ua = navigator.userAgent;
+  const os = /Windows/i.test(ua) ? "win" : /Mac OS X|Macintosh/i.test(ua) && !/Mobile/i.test(ua) ? "mac"
+    : /Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua) ? "linux" : "other";
+  const latest = "https://github.com/petro-pixel/glassgram/releases/latest";
+  const links = { win: latest, linux: latest + "/download/Glassgram.flatpak" };
+  const sizes = {};
+  let version = "";
+  const mb = n => (n / 1048576).toFixed(0) + " MB";
+
+  function renderDownload() {
+    const uk = lang === "uk";
+    const dl = document.getElementById("dl"), forEl = document.getElementById("dl-for");
+    if (os === "win" || os === "linux") {
+      dl.href = links[os];
+      forEl.textContent = (uk ? "для " : "for ") + (os === "win" ? "Windows" : "Linux (Flatpak)") + (version ? " · " + version : "");
+    } else {
+      dl.href = "#download";
+      forEl.textContent = os === "mac" ? (uk ? "збірка з коду для macOS" : "build from source on macOS") : "Windows · Linux";
+    }
+    document.getElementById("dl-win").href = links.win;
+    document.getElementById("dl-linux").href = links.linux;
+    document.getElementById("dl-win-size").textContent = sizes.win ? mb(sizes.win) : "";
+    document.getElementById("dl-linux-size").textContent = sizes.linux ? mb(sizes.linux) : "";
+    document.getElementById("ver").textContent = version ? (uk ? "Версія " : "Version ") + version + " · Windows · Linux" : "Windows · Linux";
+  }
+
+  // The installer's name carries the version, so ask GitHub for the newest release's files;
+  // if that fails the buttons keep pointing at the latest release page.
+  fetch("https://api.github.com/repos/petro-pixel/glassgram/releases/latest")
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(rel => {
+      version = (rel.tag_name || "").replace(/^v/, "");
+      for (const a of rel.assets || []) {
+        if (/setup\.exe$/i.test(a.name)) { links.win = a.browser_download_url; sizes.win = a.size; }
+        if (/\.flatpak$/i.test(a.name)) { links.linux = a.browser_download_url; sizes.linux = a.size; }
+      }
+      renderDownload();
+    })
+    .catch(() => {});
+
+  apply();
+})();
+</script>
+</body>
+</html>

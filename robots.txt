@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://petro-pixel.github.io/glassgram/sitemap.xml
