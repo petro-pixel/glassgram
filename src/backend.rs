@@ -142,7 +142,7 @@ pub use stars::{StarsDir, StarsTx};
 mod paid;
 pub use paid::{ExportedLink, FreeLink, FreeTarget, PaidCmd, PaidEv, PaidPrice, free_link};
 mod business;
-pub use business::{Away, AwaySchedule, BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Greeting, MyBusiness, QuickMsg, QuickReply, Recipients, Timezone, WEEK, WorkHours};
+pub use business::{Away, AwaySchedule, BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Greeting, Intro, MyBusiness, QuickMsg, QuickReply, Recipients, Timezone, WEEK, WorkHours};
 mod stickers;
 pub use stickers::{DocRef, FAVED_SET, RECENT_SET, StickerSetInfo, StickerSetRef, addstickers_name};
 mod own_stickers;

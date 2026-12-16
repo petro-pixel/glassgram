@@ -7,7 +7,7 @@ use grammers_client::session::types::PeerId;
 
 use crate::app::App;
 use crate::backend::{
-    Away, AwaySchedule, BusinessCmd, BusinessEv, BusinessInfo, ChatInfo, ChatKind, ChatLink, ConnectedBot, Ev, Greeting, Msg, MyBusiness, Presence, QuickMsg, QuickReply, Recipients, Timezone, WorkHours,
+    Away, AwaySchedule, BusinessCmd, BusinessEv, BusinessInfo, ChatInfo, ChatKind, ChatLink, ConnectedBot, Ev, Greeting, Intro, Msg, MyBusiness, Presence, QuickMsg, QuickReply, Recipients, Timezone, WorkHours,
 };
 use crate::format;
 use crate::i18n::l;
@@ -60,6 +60,7 @@ fn initial() -> State {
         hours: Some(WorkHours { tz: "Europe/Kyiv".into(), open_now: true, weekly: week(9 * 60, 18 * 60, None) }),
         greeting: Some(Greeting { shortcut: 1, recipients: Recipients { contacts: true, ..all.clone() }, days: 14 }),
         away: Some(Away { shortcut: 2, offline_only: false, schedule: AwaySchedule::OutsideHours, recipients: all }),
+        intro: Some(Intro { title: "Glass Studio".into(), description: "Design that feels like liquid glass. Ask us anything!".into() }),
         timezones,
     };
     let quick = vec![
@@ -101,6 +102,10 @@ fn apply(s: &mut State, cmd: BusinessCmd) -> Vec<Ev> {
         }
         BusinessCmd::SetAway(a) => {
             s.my.away = a;
+            vec![b(BusinessEv::Loaded(s.my.clone())), Ev::Notice(l!("Збережено", "Saved").into())]
+        }
+        BusinessCmd::SetIntro(i) => {
+            s.my.intro = i;
             vec![b(BusinessEv::Loaded(s.my.clone())), Ev::Notice(l!("Збережено", "Saved").into())]
         }
         BusinessCmd::LoadQuickReplies => vec![quick(s)],

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::backend::{BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, MyBusiness, QuickMsg, QuickReply, WEEK, WorkHours};
+use crate::backend::{BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Intro, MyBusiness, QuickMsg, QuickReply, WEEK, WorkHours};
 
 mod hours;
 mod links;
@@ -14,6 +14,9 @@ mod messages;
 const DAY: i32 = 24 * 60;
 /// Address limit, as on the server.
 const ADDRESS_MAX: usize = 96;
+/// Intro title and text limits (Telegram's `business_intro_*_length_limit` defaults).
+const INTRO_TITLE_MAX: usize = 32;
+const INTRO_TEXT_MAX: usize = 70;
 
 /// Which page of the section is open.
 #[derive(Clone, PartialEq, Eq, Default)]
@@ -27,6 +30,7 @@ pub(super) enum Page {
     Shortcut(String),
     Greeting,
     Away,
+    Intro,
     Bots,
     Links,
 }
@@ -45,6 +49,8 @@ pub(super) struct Business {
     bots: Option<Vec<ConnectedBot>>,
     /// Drafts of the pages; filled from `my` when a page opens or once it arrives.
     address: Option<String>,
+    /// The intro draft: (title, description).
+    intro: Option<(String, String)>,
     hours: Option<hours::HoursEdit>,
     greeting: Option<messages::GreetEdit>,
     away: Option<messages::AwayEdit>,
@@ -66,7 +72,7 @@ struct Feature {
     about: &'static str,
 }
 
-fn features() -> [Feature; 7] {
+fn features() -> [Feature; 8] {
     [
         Feature { page: Page::Location, icon: Icon::Location, title: l!("Розташування", "Location"), about: l!("Показуйте розташування свого бізнесу у профілі.", "Display the location of your business on your account.") },
         Feature { page: Page::Hours, icon: Icon::Clock, title: l!("Години роботи", "Opening Hours"), about: l!("Показуйте клієнтам, коли ви працюєте.", "Show to your customers when you are open for business.") },
@@ -87,6 +93,12 @@ fn features() -> [Feature; 7] {
             icon: Icon::Moon,
             title: l!("Повідомлення про відсутність", "Away Messages"),
             about: l!("Повідомлення, які надсилаються, коли вас немає.", "Define messages that are automatically sent when you are off."),
+        },
+        Feature {
+            page: Page::Intro,
+            icon: Icon::Hand,
+            title: l!("Вітальна сторінка", "Intro"),
+            about: l!("Заголовок і текст, які бачать нові клієнти, перш ніж написати вам.", "The title and text new customers see before they message you."),
         },
         Feature { page: Page::Bots, icon: Icon::Bot, title: l!("Чат-боти", "Chatbots"), about: l!("Додайте бота, який відповідатиме клієнтам за вас.", "Add any third-party chatbots that will process customer interactions.") },
         Feature {
@@ -301,6 +313,7 @@ impl App {
         b.new_name.clear();
         match &page {
             Page::Location => b.address = None,
+            Page::Intro => b.intro = None,
             Page::Hours => b.hours = None,
             Page::Greeting | Page::Away => {
                 b.greeting = None;
@@ -359,7 +372,46 @@ impl App {
             Page::Away => self.away_page(ui),
             Page::Bots => self.bots_page(ui),
             Page::Links => self.chat_links_page(ui),
+            Page::Intro => self.intro_page(ui),
         });
+    }
+
+    fn intro_page(&mut self, ui: &mut Ui) {
+        let saved = self.business.my.as_ref().map(|m| m.intro.clone().unwrap_or_default());
+        let Some(saved) = saved else {
+            ui.add(egui::Spinner::new().color(ink_dim()));
+            return;
+        };
+        let draft = self.business.intro.get_or_insert_with(|| (saved.title.clone(), saved.description.clone()));
+        hint(ui, l!("Замість стандартного «Немає повідомлень» нові клієнти побачать це, перш ніж написати вам.", "Instead of the default \"No messages here yet\", new customers see this before they write to you."));
+        ui.add_space(8.0);
+        field(ui, &mut draft.0, l!("Заголовок", "Title"));
+        if draft.0.chars().count() > INTRO_TITLE_MAX {
+            draft.0 = draft.0.chars().take(INTRO_TITLE_MAX).collect();
+        }
+        ui.add_space(6.0);
+        field(ui, &mut draft.1, l!("Текст", "Message"));
+        if draft.1.chars().count() > INTRO_TEXT_MAX {
+            draft.1 = draft.1.chars().take(INTRO_TEXT_MAX).collect();
+        }
+        hint(ui, l!("Стікер до вітальної сторінки можна додати в офіційному застосунку.", "A sticker for the intro can be added in the official app."));
+        ui.add_space(8.0);
+        let (title, text) = (draft.0.trim().to_owned(), draft.1.trim().to_owned());
+        let changed = (title.as_str(), text.as_str()) != (saved.title.as_str(), saved.description.as_str());
+        let mut cmd = None;
+        if wide_button(ui, "business-intro-save", l!("Зберегти", "Save"), true, changed && !title.is_empty() && !text.is_empty()) {
+            cmd = Some(BusinessCmd::SetIntro(Some(Intro { title, description: text })));
+        }
+        if self.business.my.as_ref().and_then(|m| m.intro.as_ref()).is_some() {
+            ui.add_space(6.0);
+            if info::danger_row(ui, l!("Прибрати вітальну сторінку", "Remove Intro")).clicked() {
+                self.business.intro = Some((String::new(), String::new()));
+                cmd = Some(BusinessCmd::SetIntro(None));
+            }
+        }
+        if let Some(cmd) = cmd {
+            self.send(Cmd::Business(cmd));
+        }
     }
 
     fn business_main(&mut self, ui: &mut Ui) {

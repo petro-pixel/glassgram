@@ -97,6 +97,13 @@ pub struct Away {
     pub recipients: Recipients,
 }
 
+/// A business intro, shown to people opening our chat for the first time (`businessIntro`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Intro {
+    pub title: String,
+    pub description: String,
+}
+
 /// Our own business settings, with the time zones to pick from.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MyBusiness {
@@ -104,6 +111,7 @@ pub struct MyBusiness {
     pub hours: Option<WorkHours>,
     pub greeting: Option<Greeting>,
     pub away: Option<Away>,
+    pub intro: Option<Intro>,
     pub timezones: Vec<Timezone>,
 }
 
@@ -159,6 +167,8 @@ pub enum BusinessCmd {
     SetHours(Option<WorkHours>),
     SetGreeting(Option<Greeting>),
     SetAway(Option<Away>),
+    /// Our business intro; `None` removes it (`account.updateBusinessIntro`).
+    SetIntro(Option<Intro>),
     LoadQuickReplies,
     /// Messages of one shortcut → `BusinessEv::QuickMessages`.
     LoadQuickMessages(i32),
@@ -276,6 +286,11 @@ impl Worker {
                     tl::types::InputBusinessAwayMessage { offline_only: a.offline_only, shortcut_id: a.shortcut, schedule: away_schedule(a.schedule), recipients: input_recipients(&a.recipients, &refs) }.into()
                 });
                 client.invoke(&tl::functions::account::UpdateBusinessAwayMessage { message }).await.map_err(|e| saved(&e))?;
+                self.load_business(&client).await?;
+            }
+            BusinessCmd::SetIntro(i) => {
+                let intro = i.map(|i| tl::types::InputBusinessIntro { title: i.title, description: i.description, sticker: None }.into());
+                client.invoke(&tl::functions::account::UpdateBusinessIntro { intro }).await.map_err(|e| saved(&e))?;
                 self.load_business(&client).await?;
             }
             BusinessCmd::LoadQuickReplies => {
@@ -466,9 +481,10 @@ impl Worker {
             },
             recipients: Recipients::from_raw(&a.recipients, &names),
         });
+        let intro = u.business_intro.as_ref().map(|tl::enums::BusinessIntro::Intro(i)| Intro { title: i.title.clone(), description: i.description.clone() });
         let hours = u.business_work_hours.as_ref().map(WorkHours::from_raw);
         let timezones = timezones(client).await;
-        self.out.send(Ev::Business(BusinessEv::Loaded(MyBusiness { address, hours, greeting, away, timezones })));
+        self.out.send(Ev::Business(BusinessEv::Loaded(MyBusiness { address, hours, greeting, away, intro, timezones })));
         Ok(())
     }
 
