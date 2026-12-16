@@ -15,8 +15,12 @@ const POOL_MAX: usize = 60;
 pub(super) struct EmojiSets {
     /// Installed custom emoji sets; their emoji arrive one set at a time.
     pub(super) sets: Vec<StickerSetInfo>,
+    /// Trending (not-installed) custom emoji sets, shown after the installed ones in the panel.
+    pub(super) featured: Vec<StickerSetInfo>,
     /// The list was asked for once this session.
     requested: bool,
+    /// The featured list was asked for once this session.
+    requested_featured: bool,
     /// Sets already asked for.
     asked: HashSet<i64>,
 }
@@ -52,6 +56,14 @@ impl App {
         if !self.emoji_sets.requested {
             self.emoji_sets.requested = true;
             self.send(Cmd::LoadEmojiSets);
+        }
+    }
+
+    /// Asks for the trending custom emoji sets once.
+    pub(super) fn request_featured_emoji(&mut self) {
+        if !self.emoji_sets.requested_featured {
+            self.emoji_sets.requested_featured = true;
+            self.send(Cmd::LoadFeaturedEmoji);
         }
     }
 
@@ -98,9 +110,14 @@ impl App {
                 firsts.into_iter().for_each(|id| self.load_emoji_set(id));
             }
             Ev::EmojiSet(set) => {
-                if let Some(s) = self.emoji_sets.sets.iter_mut().find(|s| s.id == set.id) {
+                if let Some(s) = self.emoji_sets.sets.iter_mut().find(|s| s.id == set.id).or_else(|| self.emoji_sets.featured.iter_mut().find(|s| s.id == set.id)) {
                     *s = set;
                 }
+            }
+            Ev::FeaturedEmoji(sets) => {
+                // Drop any that turned out to be installed since (listed in both would duplicate).
+                let installed: HashSet<i64> = self.emoji_sets.sets.iter().map(|s| s.id).collect();
+                self.emoji_sets.featured = sets.into_iter().filter(|s| !installed.contains(&s.id)).collect();
             }
             _ => {}
         }

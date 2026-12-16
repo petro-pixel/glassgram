@@ -34,6 +34,27 @@ impl Worker {
                 self.out.send(Ev::EmojiSet(set));
                 return Ok(());
             }
+            Cmd::LoadFeaturedEmoji => {
+                let res = client.invoke(&tl::functions::messages::GetFeaturedEmojiStickers { hash: 0 }).await.map_err(|e| lf!("Власні емодзі: {e}", "Custom emoji: {e}"))?;
+                let mut sets = Vec::new();
+                if let tl::enums::messages::FeaturedStickers::Stickers(f) = res {
+                    for covered in f.sets.into_iter().take(SETS_MAX) {
+                        let set = match covered {
+                            tl::enums::StickerSetCovered::Covered(c) => c.set,
+                            tl::enums::StickerSetCovered::StickerSetMultiCovered(c) => c.set,
+                            tl::enums::StickerSetCovered::StickerSetFullCovered(c) => c.set,
+                            tl::enums::StickerSetCovered::StickerSetNoCovered(c) => c.set,
+                        };
+                        let tl::enums::StickerSet::Set(set) = set;
+                        // Only emoji sets, and not ones already installed (those are in the strip).
+                        if set.emojis && !set.archived && set.installed_date.is_none() {
+                            sets.push(self.set_info(set, Vec::new()));
+                        }
+                    }
+                }
+                self.out.send(Ev::FeaturedEmoji(sets));
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         let Some(loader) = self.loader.clone() else { return Ok(()) };

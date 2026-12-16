@@ -51,11 +51,12 @@ impl App {
     /// the input field, a right click (or a long press) on one with skin tones opens their row.
     pub(super) fn emoji_grid(&mut self, ui: &mut Ui, rect: Rect) {
         self.request_emoji_sets();
+        self.request_featured_emoji();
         let field = Rect::from_min_size(rect.min, vec2(rect.width(), 34.0));
         glass::search_field(ui, field, &mut self.emoji_panel.query, l!("Пошук емодзі", "Search emoji"));
         let mut top = field.bottom() + 6.0;
         let query = self.emoji_panel.query.trim().to_lowercase();
-        if query.is_empty() && !self.emoji_sets.sets.is_empty() {
+        if query.is_empty() && !(self.emoji_sets.sets.is_empty() && self.emoji_sets.featured.is_empty()) {
             let strip = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), 34.0));
             self.emoji_set_strip(ui, strip);
             top = strip.bottom() + 6.0;
@@ -216,7 +217,9 @@ impl App {
                 if resp.on_hover_text(l!("Емодзі", "Emoji")).clicked() {
                     chosen = Some(None);
                 }
-                for set in &self.emoji_sets.sets {
+                // Installed sets, then the trending ones (marked with an accent dot).
+                let installed = self.emoji_sets.sets.len();
+                for (i, set) in self.emoji_sets.sets.iter().chain(self.emoji_sets.featured.iter()).enumerate() {
                     let (r, resp) = cell(ui, current == Some(set.id));
                     match set.stickers.first() {
                         Some((id, _)) => custom_emoji::paint_chip(ui.painter(), *id, Rect::from_center_size(r.center(), vec2(22.0, 22.0))),
@@ -224,7 +227,11 @@ impl App {
                             ui.painter().text(r.center(), Align2::CENTER_CENTER, glass::initials(&set.title), FontId::proportional(13.0), ink());
                         }
                     }
-                    if resp.on_hover_text(&set.title).clicked() {
+                    if i >= installed {
+                        ui.painter().circle_filled(r.right_top() + vec2(-5.0, 5.0), 3.0, ACCENT);
+                    }
+                    let hint = if i >= installed { format!("{} · {}", set.title, l!("нове", "new")) } else { set.title.clone() };
+                    if resp.on_hover_text(hint).clicked() {
                         chosen = Some(Some(set.id));
                     }
                 }
@@ -237,7 +244,7 @@ impl App {
 
     /// One custom emoji set; a click adds the emoji to the field (Premium) as `![😀](tg://emoji?id=…)`.
     fn custom_emoji_grid(&mut self, ui: &mut Ui, rect: Rect, set_id: i64) -> Option<String> {
-        let Some(set) = self.emoji_sets.sets.iter().find(|s| s.id == set_id) else {
+        let Some(set) = self.emoji_sets.sets.iter().find(|s| s.id == set_id).or_else(|| self.emoji_sets.featured.iter().find(|s| s.id == set_id)) else {
             self.emoji_panel.set = None;
             return None;
         };

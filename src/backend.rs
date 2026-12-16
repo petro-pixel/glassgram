@@ -566,6 +566,8 @@ pub enum Cmd {
     LoadEmojiSets,
     /// One custom emoji set with its emoji (`messages.getStickerSet`), for the panel and reaction picker.
     LoadEmojiSet(i64),
+    /// Trending custom emoji sets without their emoji (`messages.getFeaturedEmojiStickers`), for the panel.
+    LoadFeaturedEmoji,
     /// Message effects for the send menu and received messages (`messages.getAvailableEffects`),
     /// then each one's animation file.
     LoadEffects,
@@ -873,6 +875,8 @@ pub enum Ev {
     EmojiSets(Vec<StickerSetInfo>),
     /// One custom emoji set in full.
     EmojiSet(StickerSetInfo),
+    /// Trending custom emoji sets, their emoji still empty.
+    FeaturedEmoji(Vec<StickerSetInfo>),
     /// Message effects that can be sent and shown.
     Effects(Vec<Effect>),
     /// The `.tgs` animation of a message effect, played over its message.
@@ -1606,7 +1610,7 @@ impl Worker {
             cmd @ Cmd::LoadGifts(_) => self.gifts_cmd(cmd).await,
             cmd @ Cmd::Report { .. } => self.report_cmd(cmd).await,
             cmd @ Cmd::LoadEmojiKeywords(_) => self.emoji_keywords_cmd(cmd).await,
-            cmd @ (Cmd::LoadCustomEmoji(_) | Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_)) => self.custom_emoji_cmd(cmd).await,
+            cmd @ (Cmd::LoadCustomEmoji(_) | Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_) | Cmd::LoadFeaturedEmoji) => self.custom_emoji_cmd(cmd).await,
             Cmd::LoadEffects => self.effects_cmd().await,
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,

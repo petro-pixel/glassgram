@@ -1112,7 +1112,7 @@ impl App {
             ev @ (Ev::Exported { .. } | Ev::ExportProgress { .. } | Ev::Scheduled { .. }) => self.dialogs_event(ev),
             ev @ (Ev::InlineResults { .. } | Ev::UploadProgress { .. } | Ev::UploadDone(..)) => self.composer_event(ev),
             ev @ (Ev::Stickers(..) | Ev::StickerSet(..) | Ev::StickerSetChanged(..) | Ev::FoundStickerSets { .. } | Ev::FavedStickers(..) | Ev::SavedGifs(..)) => self.stickers_event(ev),
-            ev @ (Ev::EmojiSets(..) | Ev::EmojiSet(..)) => self.emoji_sets_event(ev),
+            ev @ (Ev::EmojiSets(..) | Ev::EmojiSet(..) | Ev::FeaturedEmoji(..)) => self.emoji_sets_event(ev),
             Ev::OwnStickers(ev) => self.own_stickers_event(ev),
             ev @ (Ev::MediaReady { .. } | Ev::Listened { .. }) => self.media_event(ev),
             ev @ (Ev::Music { .. } | Ev::SavedMusic { .. } | Ev::SavedMusicIds(_)) => self.music_event(ev),
