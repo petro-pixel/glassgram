@@ -80,20 +80,38 @@ impl App {
     }
 
     fn standard_emoji_grid(&mut self, ui: &mut Ui, rect: Rect, query: &str, picked: &mut Option<String>) {
-        let found: Vec<String> = if query.is_empty() { Vec::new() } else { self.emoji_search(query).into_iter().map(|(e, _)| emoji::with_tone(&e, self.tone_of(&e))).collect() };
+        let base_hits: Vec<String> = if query.is_empty() { Vec::new() } else { self.emoji_search(query).into_iter().map(|(e, _)| e).collect() };
+        let found: Vec<String> = base_hits.iter().map(|e| emoji::with_tone(e, self.tone_of(e))).collect();
         let recent = if query.is_empty() { self.settings.recent_emoji.clone() } else { Vec::new() };
+        // Custom emoji whose fallback emoji matches the query, from the installed sets (loaded on
+        // start, the same pictures the text and reactions draw); ignoring the VS16 selector.
+        let custom_found: Vec<(i64, String)> = if query.is_empty() {
+            Vec::new()
+        } else {
+            let bare = |s: &str| s.chars().filter(|c| *c != '\u{FE0F}').collect::<String>();
+            let hits: std::collections::HashSet<String> = base_hits.iter().map(|e| bare(e)).collect();
+            let mut seen = std::collections::HashSet::new();
+            self.emoji_sets.sets.iter().flat_map(|s| s.stickers.iter()).filter(|(_, fb)| hits.contains(&bare(fb))).filter(|(id, _)| seen.insert(*id)).cloned().collect()
+        };
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
         child.set_clip_rect(rect);
         egui::ScrollArea::vertical().id_salt("emoji-grid").auto_shrink(false).show(&mut child, |ui| {
             let cols = ((rect.width() / CELL).floor() as usize).max(1);
             let cell = rect.width() / cols as f32 - 1.0;
             if !query.is_empty() {
-                if found.is_empty() {
+                if found.is_empty() && custom_found.is_empty() {
                     ui.add_space(20.0);
                     ui.vertical_centered(|ui| ui.label(egui::RichText::new(l!("Нічого не знайдено", "Nothing found")).size(14.0).color(ink_dim())));
                 }
-                let list: Vec<Cell> = found.iter().map(|e| (e.as_str(), false)).collect();
-                self.emoji_cells(ui, &list, cols, cell, picked);
+                if !found.is_empty() {
+                    let list: Vec<Cell> = found.iter().map(|e| (e.as_str(), false)).collect();
+                    self.emoji_cells(ui, &list, cols, cell, picked);
+                }
+                if !custom_found.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(l!("Власні емодзі", "Custom emoji")).size(12.5).color(ink_dim()));
+                    self.custom_search_cells(ui, &custom_found, cols, cell, picked);
+                }
                 return;
             }
             if !recent.is_empty() {
@@ -257,12 +275,41 @@ impl App {
             }
         });
         let (id, fallback) = picked?;
+        self.custom_emoji_markup(id, &fallback)
+    }
+
+    /// The field markup for a picked custom emoji, or the Premium offer (and `None`) without Premium.
+    fn custom_emoji_markup(&mut self, id: i64, fallback: &str) -> Option<String> {
         if !self.profile.premium {
             // Telegram Desktop offers Premium at this point; sending needs it on the server too.
             self.offer_premium(l!("Надсилання власних емодзі в повідомленнях доступне з Telegram Premium.", "Sending custom emoji in messages is available with Telegram Premium."));
             return None;
         }
         Some(format!("![{fallback}](tg://emoji?id={id})"))
+    }
+
+    /// Custom emoji whose fallback matched a search; a click inserts one (Premium) like the grid.
+    fn custom_search_cells(&mut self, ui: &mut Ui, list: &[(i64, String)], cols: usize, cell: f32, picked: &mut Option<String>) {
+        for row in list.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                for (id, fallback) in row {
+                    let (r, resp) = ui.allocate_exact_size(vec2(cell, cell), Sense::click());
+                    if !ui.is_rect_visible(r) {
+                        continue;
+                    }
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 10.0, glass::veil(22));
+                    }
+                    custom_emoji::paint_chip(ui.painter(), *id, r.shrink(cell * 0.14));
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                        && let Some(m) = self.custom_emoji_markup(*id, fallback)
+                    {
+                        *picked = Some(m);
+                    }
+                }
+            });
+        }
     }
 }
 
