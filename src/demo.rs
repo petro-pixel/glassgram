@@ -206,6 +206,8 @@ pub fn data() -> (String, Vec<ChatInfo>, HashMap<PeerId, Vec<Msg>>) {
             emoji_until: namecolor::chat_until(id),
             // Maria charges non-contacts for messages.
             paid_stars: (id == 8).then_some(25),
+            // WeatherBot shows its bot verification badge in the chat list and header.
+            bot_verification_icon: (id == 6).then_some(9003),
         });
         let mut msgs = msgs;
         extras(id, peer, &mut msgs);
@@ -374,7 +376,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::OpenWebAppLink { username, .. } => app.push_event(Ev::Notice(format!("t.me/{username}"))),
         Cmd::ProlongWebApp { .. } | Cmd::WebAppData { .. } | Cmd::WebAppMethod { .. } => {}
         cmd @ (Cmd::LoadAdminLog { .. } | Cmd::SetSignatures { .. } | Cmd::SetAutotranslation { .. } | Cmd::SetRestrictSponsored { .. } | Cmd::SetDiscussionGroup { .. } | Cmd::LoadDiscussionGroups { .. } | Cmd::EditChat { .. } | Cmd::SetChatPhoto { .. } | Cmd::SetChatRights { .. } | Cmd::SetSlowMode { .. } | Cmd::SetChatReactions { .. } | Cmd::SetMembersHidden { .. } | Cmd::SetAntiSpam { .. }) => manage::handle(app, cmd),
-        cmd @ Cmd::LoadStars { .. } => stars::handle(app, cmd),
+        cmd @ (Cmd::LoadStars { .. } | Cmd::LoadConnectedAffiliates | Cmd::RevokeAffiliate { .. }) => stars::handle(app, cmd),
         Cmd::Business(cmd) => business::handle(app, cmd),
         Cmd::Paid(cmd) => paid::handle(app, cmd),
         cmd @ (Cmd::LoadBoosts(_) | Cmd::ApplyBoost { .. } | Cmd::LoadBoosters { .. } | Cmd::OpenBoostLink(_) | Cmd::TransferOwnership { .. }) => boosts::handle(app, cmd),
@@ -452,6 +454,7 @@ fn person(id: i64, name: &str, status: &str, presence: Presence) -> ChatInfo {
         emoji_status: None,
         emoji_until: None,
         paid_stars: None,
+        bot_verification_icon: None,
     }
 }
 
@@ -563,6 +566,7 @@ fn helper_bot() -> ChatInfo {
         emoji_status: None,
         emoji_until: None,
         paid_stars: None,
+        bot_verification_icon: None,
     }
 }
 /// Name colours of demo people: built-in ones and the server's two-tone 9.
@@ -677,6 +681,7 @@ fn forum_chat() -> (ChatInfo, Vec<Msg>) {
         emoji_status: None,
         emoji_until: None,
         paid_stars: None,
+        bot_verification_icon: None,
     };
     (chat, msgs)
 }

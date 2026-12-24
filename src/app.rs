@@ -1263,6 +1263,7 @@ impl App {
             ev @ (Ev::Languages(_) | Ev::LangPack { .. }) => self.langpack_event(ev),
             Ev::StarsBalance { stars, nanos } => self.on_stars_balance(stars, nanos),
             Ev::StarsHistory { dir, list, next, append } => self.on_stars_history(dir, list, next, append),
+            Ev::ConnectedAffiliates(list) => self.on_connected_affiliates(list),
             Ev::Business(ev) => self.business_event(ev),
             Ev::Paid(ev) => self.paid_event(ev),
             Ev::AdminLog { peer, entries, older } => self.on_admin_log(peer, entries, older),
@@ -1525,6 +1526,7 @@ impl App {
                 emoji_status: None,
                 emoji_until: None,
                 paid_stars: None,
+                bot_verification_icon: None,
             });
         }
         self.open_chat(peer);
@@ -2013,11 +2015,13 @@ fn chat_row(
     }
     let mute_w = if chat.muted { 18.0 } else { 0.0 };
     let emoji_status = namecolor::live_status(ui.ctx(), chat);
-    let status_w = if emoji_status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
+    let badge = chat.bot_verification_icon;
+    let status_w = if emoji_status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 } + if badge.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
     let title = elided(ui, &chat.title, 15.0, ink(), rect.right() - tx - time_w - 22.0 - mute_w - status_w);
     let title_w = title.size().x;
     p.galley(pos2(tx, mid - above), title, ink());
     let title_w = title_w + namecolor::status_after(p, pos2(tx + title_w, title_y), emoji_status, namecolor::STATUS_PT);
+    let title_w = title_w + namecolor::status_after(p, pos2(tx + title_w, title_y), badge, namecolor::STATUS_PT);
     if chat.muted {
         icons::draw(p, Rect::from_center_size(pos2(tx + title_w + 11.0, title_y), vec2(13.0, 13.0)), Icon::Muted, ink_dim());
     }

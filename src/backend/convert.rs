@@ -450,6 +450,23 @@ pub(super) fn found_chat(peer: &Peer, last_text: String) -> ChatInfo {
         emoji_status: namecolor::emoji_status(peer).filter(|_| peer_kind(peer) != ChatKind::Saved),
         emoji_until: namecolor::emoji_until(peer),
         paid_stars: paid_stars(peer),
+        bot_verification_icon: bot_verification_icon(peer),
+    }
+}
+
+/// Custom emoji id of the third-party verification badge shown before/after the name.
+pub(super) fn bot_verification_icon(peer: &Peer) -> Option<i64> {
+    match peer {
+        Peer::User(u) => match &u.raw {
+            tl::enums::User::User(x) => x.bot_verification_icon,
+            _ => None,
+        },
+        Peer::Channel(c) => c.raw.bot_verification_icon,
+        Peer::Group(g) => match &g.raw {
+            tl::enums::Chat::Channel(x) => x.bot_verification_icon,
+            _ => None,
+        },
+        _ => None,
     }
 }
 

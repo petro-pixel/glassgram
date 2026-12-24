@@ -3,7 +3,7 @@
 //! Only showing: buying Stars and paying wait for the payments security review.
 
 use super::*;
-use crate::backend::{StarsDir, StarsTx};
+use crate::backend::{ConnectedAffiliate, StarsDir, StarsTx};
 
 /// One tab's history.
 #[derive(Default)]
@@ -26,6 +26,10 @@ pub(super) struct Stars {
     tabs: [History; 3],
     /// The transaction whose details are open (`StarsTx::id`).
     open: Option<String>,
+    /// Whether the "Affiliates" tab is active instead of transaction history.
+    show_affiliates: bool,
+    /// Connected affiliate programs (`None` — not loaded yet).
+    affiliates: Option<Vec<ConnectedAffiliate>>,
 }
 
 fn slot(dir: StarsDir) -> usize {
@@ -130,16 +134,25 @@ impl App {
         h.loading = false;
     }
 
+    pub(super) fn on_connected_affiliates(&mut self, list: Vec<ConnectedAffiliate>) {
+        self.stars.affiliates = Some(list);
+    }
+
     pub(super) fn stars_page(&mut self, ui: &mut Ui) {
         let mut load = None;
+        let mut load_aff = false;
+        let mut revoke_url = None;
+        let mut copy_url = None;
         let mut act = None;
         egui::ScrollArea::vertical().id_salt("stars-body").auto_shrink(false).show(ui, |ui| {
             self.stars_balance(ui);
             ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for dir in [StarsDir::All, StarsDir::Incoming, StarsDir::Outgoing] {
-                    if info::chip(ui, dir_title(dir), self.stars.dir == dir).clicked() && self.stars.dir != dir {
+                    let active = !self.stars.show_affiliates && self.stars.dir == dir;
+                    if info::chip(ui, dir_title(dir), active).clicked() && !active {
+                        self.stars.show_affiliates = false;
                         self.stars.dir = dir;
                         self.stars.open = None;
                         let h = &self.stars.tabs[slot(dir)];
@@ -148,8 +161,60 @@ impl App {
                         }
                     }
                 }
+                if info::chip(ui, l!("Партнерські", "Affiliates"), self.stars.show_affiliates).clicked() {
+                    self.stars.show_affiliates = true;
+                    if self.stars.affiliates.is_none() {
+                        load_aff = true;
+                    }
+                }
             });
             ui.add_space(8.0);
+            if self.stars.show_affiliates {
+                let Some(list) = &self.stars.affiliates else {
+                    ui.add(egui::Spinner::new().color(ink_dim()));
+                    return;
+                };
+                if list.is_empty() {
+                    hint(ui, l!("У вас ще немає підключених партнерських програм.", "You have no connected affiliate programs yet."));
+                    return;
+                }
+                for a in list {
+                    egui::Frame::new().fill(glass::veil(10)).corner_radius(14.0).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let pct = format!("{:.1}%", a.commission_permille as f64 / 10.0);
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(&a.bot_name).size(14.5).color(ink()).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(egui::RichText::new(pct).size(13.5).color(gold()).strong());
+                            });
+                        });
+                        let term = match a.duration_months {
+                            Some(m) => lp!(m, ["{n} міс.", "{n} міс.", "{n} міс."], ["{n} mo", "{n} mo"]),
+                            None => l!("безстроково", "lifetime").to_owned(),
+                        };
+                        let refs = lp!(a.participants, ["{n} реферал", "{n} реферали", "{n} рефералів"], ["{n} referral", "{n} referrals"]);
+                        let rev = format!("⭐ {}", a.revenue);
+                        ui.label(egui::RichText::new(format!("{term} · {refs} · {rev} · {}", a.date)).size(12.5).color(ink_dim()));
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let c = ui.allocate_exact_size(vec2(140.0, 30.0), Sense::hover()).0;
+                            if glass::button(ui, c, ("aff-copy", &a.url), l!("Копіювати посилання", "Copy link"), false, true).clicked() {
+                                copy_url = Some(a.url.clone());
+                            }
+                            if a.revoked {
+                                ui.label(egui::RichText::new(l!("Відключено", "Revoked")).size(12.5).color(ink_dim()));
+                            } else {
+                                let d = ui.allocate_exact_size(vec2(120.0, 30.0), Sense::hover()).0;
+                                if glass::button(ui, d, ("aff-revoke", &a.url), l!("Відключити", "Disconnect"), false, true).clicked() {
+                                    revoke_url = Some(a.url.clone());
+                                }
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                }
+                return;
+            }
             let h = &self.stars.tabs[slot(self.stars.dir)];
             if !h.loaded {
                 ui.add(egui::Spinner::new().color(ink_dim()));
@@ -183,6 +248,16 @@ impl App {
         });
         if let Some((dir, offset)) = load {
             self.load_stars_page(dir, offset);
+        }
+        if load_aff {
+            self.send(Cmd::LoadConnectedAffiliates);
+        }
+        if let Some(url) = revoke_url {
+            self.send(Cmd::RevokeAffiliate { url });
+        }
+        if let Some(url) = copy_url {
+            self.ctx.copy_text(url);
+            self.toast = Some((l!("Посилання скопійовано", "Link copied").into(), 0.0, false));
         }
         match act {
             Some(DetailsAct::Copy(id)) => {

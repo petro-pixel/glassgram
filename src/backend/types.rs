@@ -249,6 +249,9 @@ pub struct ChatInfo {
     /// Each message here costs this many Stars (`send_paid_messages_stars`).
     #[serde(default)]
     pub paid_stars: Option<i64>,
+    /// Custom emoji id of a bot verification badge (`bot_verification_icon`) in chat list & header.
+    #[serde(default)]
+    pub bot_verification_icon: Option<i64>,
 }
 
 /// Forum topic. The General topic has id 1.

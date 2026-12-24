@@ -139,9 +139,9 @@ pub use saved::SavedTag;
 mod stories;
 mod gifts;
 mod stars;
-pub use stars::{StarsDir, StarsTx};
+pub use stars::{ConnectedAffiliate, StarsDir, StarsTx};
 mod paid;
-pub use paid::{ExportedLink, FreeLink, FreeTarget, PaidCmd, PaidEv, PaidPrice, free_link};
+pub use paid::{BusinessBotBar, ExportedLink, FreeLink, FreeTarget, PaidCmd, PaidEv, PaidPrice, free_link};
 mod business;
 pub use business::{Away, AwaySchedule, BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Greeting, Intro, MyBusiness, QuickMsg, QuickReply, Recipients, Timezone, WEEK, WorkHours};
 mod stickers;
@@ -370,6 +370,10 @@ pub enum Cmd {
     /// A page of the own Stars history (`offset` empty — the first, which also refreshes the balance);
     /// answered with `Ev::StarsBalance` and `Ev::StarsHistory`. Read only: nothing here spends Stars.
     LoadStars { dir: StarsDir, offset: String },
+    /// Connected affiliate programs (`payments.getConnectedStarRefBots`).
+    LoadConnectedAffiliates,
+    /// Disconnect a connected affiliate program (`payments.editConnectedStarRefBot(revoked: true)`).
+    RevokeAffiliate { url: String },
     /// Telegram Business settings, quick replies, chat links and connected bots; answered with `Ev::Business`.
     Business(BusinessCmd),
     /// Paid messages: who writes to us for free, the free-message link, a group's price; answered with `Ev::Paid`.
@@ -1011,6 +1015,7 @@ pub enum Ev {
     StarsBalance { stars: i64, nanos: i32 },
     /// A page of Stars transactions; `next` is the offset of the next page (empty — no more).
     StarsHistory { dir: StarsDir, list: Vec<StarsTx>, next: String, append: bool },
+    ConnectedAffiliates(Vec<ConnectedAffiliate>),
     /// Answers to `Cmd::Business`.
     Business(BusinessEv),
     /// Answers to `Cmd::Paid`.
@@ -1585,7 +1590,7 @@ impl Worker {
             cmd @ Cmd::SendDice { .. } => self.dice_cmd(cmd).await,
             cmd @ (Cmd::SendLocation { .. } | Cmd::SendContact { .. }) => self.share_cmd(cmd).await,
             cmd @ (Cmd::LoadCacheUsage | Cmd::ClearCache(_) | Cmd::TrimCache(_)) => self.storage_cmd(cmd).await,
-            cmd @ Cmd::LoadStars { .. } => self.stars_cmd(cmd).await,
+            cmd @ (Cmd::LoadStars { .. } | Cmd::LoadConnectedAffiliates | Cmd::RevokeAffiliate { .. }) => self.stars_cmd(cmd).await,
             Cmd::Business(cmd) => self.business_cmd(cmd).await,
             Cmd::Paid(cmd) => self.paid_cmd(cmd).await,
             cmd @ (Cmd::LoadWebsites | Cmd::LogoutWebsite(_) | Cmd::LogoutAllWebsites) => self.websites_cmd(cmd).await,
@@ -1989,6 +1994,7 @@ impl Worker {
                 emoji_status: namecolor::emoji_status(peer).filter(|_| peer_kind(peer) != ChatKind::Saved),
                 emoji_until: namecolor::emoji_until(peer),
                 paid_stars: paid_stars(peer),
+                bot_verification_icon: bot_verification_icon(peer),
             });
             peers.push(peer.clone());
         }

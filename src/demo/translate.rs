@@ -77,6 +77,7 @@ pub(super) fn chat() -> (ChatInfo, Vec<Msg>) {
         emoji_status: None,
         emoji_until: None,
         paid_stars: None,
+        bot_verification_icon: None,
     };
     (chat, msgs)
 }

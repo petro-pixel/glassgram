@@ -130,7 +130,7 @@ impl App {
         let mut open_calendar = None;
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
         child.set_clip_rect(rect);
-        let pin_h = self.music_bar_h() + self.translate_bar_h(peer) + self.paid_bar_h(peer) + self.pin_bar_h(peer) + self.saved_bar_h(peer);
+        let pin_h = self.music_bar_h() + self.translate_bar_h(peer) + self.paid_bar_h(peer) + self.business_bot_bar_h(peer) + self.pin_bar_h(peer) + self.saved_bar_h(peer);
         let scroll_bottom = std::mem::take(&mut self.scroll.to_bottom);
         let scrolled = egui::ScrollArea::vertical()
             .id_salt(("history", peer))
@@ -414,7 +414,8 @@ impl App {
         let open_topic = topic.and_then(|t| self.forum.topics.get(&peer)?.iter().find(|x| x.id == t).cloned());
         let title = open_topic.as_ref().map_or(chat.title.as_str(), |t| t.title.as_str());
         let status = namecolor::live_status(ui.ctx(), chat).filter(|_| open_topic.is_none());
-        let status_w = if status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
+        let badge = chat.bot_verification_icon.filter(|_| open_topic.is_none());
+        let status_w = if status.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 } + if badge.is_some() { namecolor::STATUS_PT + 4.0 } else { 0.0 };
         let title_w = max_right - text_x - 22.0;
         let g = elided(ui, title, 16.5, ink(), title_w - status_w);
         let typing = self.typing.get(&peer).filter(|(_, until)| *until > now);
@@ -497,7 +498,8 @@ impl App {
         } else {
             let end = pos2(text_x + g.size().x, header.center().y - 20.0 + g.size().y / 2.0);
             p.galley(pos2(text_x, header.center().y - 20.0), g, ink());
-            namecolor::status_after(&p, end, status, namecolor::STATUS_PT);
+            let after = namecolor::status_after(&p, end, status, namecolor::STATUS_PT);
+            namecolor::status_after(&p, pos2(end.x + after, end.y), badge, namecolor::STATUS_PT);
             p.galley(pos2(text_x, header.center().y + 11.0 - sub_g.size().y / 2.0), sub_g, color);
         }
 

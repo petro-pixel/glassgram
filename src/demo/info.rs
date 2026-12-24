@@ -167,6 +167,7 @@ pub(super) fn demo_members() -> Vec<Member> {
                 emoji_status: None,
                 emoji_until: None,
                 paid_stars: None,
+                bot_verification_icon: None,
             },
             role,
             rank: if id == 5 { "moderator".into() } else { String::new() },

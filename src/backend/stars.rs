@@ -137,6 +137,39 @@ fn convert(t: tl::enums::StarsTransaction, names: &HashMap<PeerId, String>) -> S
     }
 }
 
+/// One connected affiliate program (`connectedBotStarRef`).
+#[derive(Debug, Clone)]
+pub struct ConnectedAffiliate {
+    pub bot_name: String,
+    pub url: String,
+    pub date: String,
+    pub commission_permille: i32,
+    pub duration_months: Option<i32>,
+    pub participants: i64,
+    pub revenue: i64,
+    pub revoked: bool,
+}
+
+fn convert_affiliates(client: &Client, bots: Vec<tl::enums::ConnectedBotStarRef>, users: Vec<tl::enums::User>) -> Vec<ConnectedAffiliate> {
+    let map = names(client, Vec::new(), users);
+    bots.into_iter()
+        .map(|tl::enums::ConnectedBotStarRef::Ref(r)| {
+            let ts = jiff::Timestamp::from_second(r.date as i64).unwrap_or_default();
+            let bot_name = map.get(&PeerId::user_unchecked(r.bot_id)).cloned().unwrap_or_else(|| format!("Bot #{}", r.bot_id));
+            ConnectedAffiliate {
+                bot_name,
+                url: r.url,
+                date: day(ts),
+                commission_permille: r.commission_permille,
+                duration_months: r.duration_months,
+                participants: r.participants,
+                revenue: r.revenue,
+                revoked: r.revoked,
+            }
+        })
+        .collect()
+}
+
 /// On failure the tab still gets an (empty) answer, so it leaves the loading state and can retry.
 fn failed(out: &Emitter, dir: StarsDir, offset: String, msg: String) {
     out.send(Ev::Error(msg));
@@ -145,39 +178,77 @@ fn failed(out: &Emitter, dir: StarsDir, offset: String, msg: String) {
 
 impl Worker {
     pub(super) async fn stars_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
-        let Cmd::LoadStars { dir, offset } = cmd else { return Ok(()) };
         let client = self.client()?;
         let out = self.out.clone();
-        tokio::spawn(async move {
-            // The balance is refreshed with every first page, so reopening the page shows a fresh one.
-            if offset.is_empty() {
-                let req = tl::functions::payments::GetStarsStatus { ton: false, peer: tl::enums::InputPeer::PeerSelf };
-                match client.invoke(&req).await {
-                    Ok(tl::enums::payments::StarsStatus::Status(s)) => {
-                        let (stars, nanos) = amount(s.balance);
-                        out.send(Ev::StarsBalance { stars, nanos });
+        match cmd {
+            Cmd::LoadConnectedAffiliates => {
+                tokio::spawn(async move {
+                    let req = tl::functions::payments::GetConnectedStarRefBots {
+                        peer: tl::enums::InputPeer::PeerSelf,
+                        offset_date: None,
+                        offset_link: None,
+                        limit: 50,
+                    };
+                    match client.invoke(&req).await {
+                        Ok(tl::enums::payments::ConnectedStarRefBots::Bots(r)) => {
+                            out.send(Ev::ConnectedAffiliates(convert_affiliates(&client, r.connected_bots, r.users)));
+                        }
+                        Err(e) => out.send(Ev::Error(lf!("Партнерські програми: {e}", "Affiliate programs: {e}"))),
                     }
-                    Err(e) => return failed(&out, dir, offset, lf!("Зірки: {e}", "Stars: {e}")),
-                }
+                });
+                return Ok(());
             }
-            let req = tl::functions::payments::GetStarsTransactions {
-                inbound: dir == StarsDir::Incoming,
-                outbound: dir == StarsDir::Outgoing,
-                ascending: false,
-                ton: false,
-                subscription_id: None,
-                peer: tl::enums::InputPeer::PeerSelf,
-                offset: offset.clone(),
-                limit: PAGE,
-            };
-            let tl::enums::payments::StarsStatus::Status(s) = match client.invoke(&req).await {
-                Ok(s) => s,
-                Err(e) => return failed(&out, dir, offset, lf!("Історія зірок: {e}", "Stars history: {e}")),
-            };
-            let names = names(&client, s.chats, s.users);
-            let list = s.history.unwrap_or_default().into_iter().map(|t| convert(t, &names)).collect();
-            out.send(Ev::StarsHistory { dir, list, next: s.next_offset.unwrap_or_default(), append: !offset.is_empty() });
-        });
-        Ok(())
+            Cmd::RevokeAffiliate { url } => {
+                tokio::spawn(async move {
+                    let req = tl::functions::payments::EditConnectedStarRefBot {
+                        revoked: true,
+                        peer: tl::enums::InputPeer::PeerSelf,
+                        link: url,
+                    };
+                    match client.invoke(&req).await {
+                        Ok(tl::enums::payments::ConnectedStarRefBots::Bots(r)) => {
+                            out.send(Ev::ConnectedAffiliates(convert_affiliates(&client, r.connected_bots, r.users)));
+                            out.send(Ev::Notice(l!("Партнерську програму відключено", "Affiliate program disconnected").into()));
+                        }
+                        Err(e) => out.send(Ev::Error(lf!("Не вдалося відключити програму: {e}", "Could not disconnect program: {e}"))),
+                    }
+                });
+                return Ok(());
+            }
+            Cmd::LoadStars { dir, offset } => {
+                tokio::spawn(async move {
+                    // The balance is refreshed with every first page, so reopening the page shows a fresh one.
+                    if offset.is_empty() {
+                        let req = tl::functions::payments::GetStarsStatus { ton: false, peer: tl::enums::InputPeer::PeerSelf };
+                        match client.invoke(&req).await {
+                            Ok(tl::enums::payments::StarsStatus::Status(s)) => {
+                                let (stars, nanos) = amount(s.balance);
+                                out.send(Ev::StarsBalance { stars, nanos });
+                            }
+                            Err(e) => return failed(&out, dir, offset, lf!("Зірки: {e}", "Stars: {e}")),
+                        }
+                    }
+                    let req = tl::functions::payments::GetStarsTransactions {
+                        inbound: dir == StarsDir::Incoming,
+                        outbound: dir == StarsDir::Outgoing,
+                        ascending: false,
+                        ton: false,
+                        subscription_id: None,
+                        peer: tl::enums::InputPeer::PeerSelf,
+                        offset: offset.clone(),
+                        limit: PAGE,
+                    };
+                    let tl::enums::payments::StarsStatus::Status(s) = match client.invoke(&req).await {
+                        Ok(s) => s,
+                        Err(e) => return failed(&out, dir, offset, lf!("Історія зірок: {e}", "Stars history: {e}")),
+                    };
+                    let names = names(&client, s.chats, s.users);
+                    let list = s.history.unwrap_or_default().into_iter().map(|t| convert(t, &names)).collect();
+                    out.send(Ev::StarsHistory { dir, list, next: s.next_offset.unwrap_or_default(), append: !offset.is_empty() });
+                });
+                return Ok(());
+            }
+            _ => return Ok(()),
+        }
     }
 }

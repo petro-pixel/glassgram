@@ -27,12 +27,25 @@ pub enum PaidCmd {
     OpenLink(FreeLink),
     /// A supergroup's price per message, or a channel's direct messages and their price.
     SetGroupPrice { peer: PeerId, price: PaidPrice },
+    /// Pause or resume a connected business bot in this chat (`account.toggleConnectedBotPaused`).
+    ToggleBusinessBotPaused { peer: PeerId, paused: bool },
+}
+
+/// Connected business bot bar shown under a private chat's header (`peerSettings.business_bot_*`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BusinessBotBar {
+    pub bot_name: String,
+    pub paused: bool,
+    pub manage_url: String,
 }
 
 #[derive(Debug, Clone)]
 pub enum PaidEv {
     /// `None` — this person writes to us for free.
     Charge { peer: PeerId, stars: Option<i64> },
+    /// Business bot status read from the same `messages.getPeerSettings` answer.
+    BusinessBot { peer: PeerId, bot: Option<BusinessBotBar> },
+    BusinessBotPaused { peer: PeerId, paused: bool },
     Revenue { peer: PeerId, stars: i64 },
     Exempt(Vec<ChatInfo>),
     Link(ExportedLink),
@@ -152,9 +165,31 @@ impl Worker {
         match cmd {
             PaidCmd::LoadCharge(peer) => {
                 let req = tl::functions::messages::GetPeerSettings { peer: self.peer_ref(peer)?.into() };
-                let tl::enums::messages::PeerSettings::Settings(s) = client.invoke(&req).await.map_err(|e| lf!("Платні повідомлення: {e}", "Paid messages: {e}"))?;
-                let tl::enums::PeerSettings::Settings(s) = s.settings;
+                let tl::enums::messages::PeerSettings::Settings(res) = client.invoke(&req).await.map_err(|e| lf!("Платні повідомлення: {e}", "Paid messages: {e}"))?;
+                let tl::enums::PeerSettings::Settings(s) = res.settings;
                 self.out.send(Ev::Paid(PaidEv::Charge { peer, stars: s.charge_paid_message_stars.filter(|n| *n > 0) }));
+                let bot = s.business_bot_id.map(|bid| {
+                    let bot_name = res
+                        .users
+                        .iter()
+                        .find_map(|u| match u {
+                            tl::enums::User::User(u) if u.id == bid => Some([u.first_name.as_deref(), u.last_name.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" ")),
+                            _ => None,
+                        })
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| l!("Бізнес-бот", "Business bot").to_owned());
+                    BusinessBotBar {
+                        bot_name,
+                        paused: s.business_bot_paused,
+                        manage_url: s.business_bot_manage_url.unwrap_or_default(),
+                    }
+                });
+                self.out.send(Ev::Paid(PaidEv::BusinessBot { peer, bot }));
+            }
+            PaidCmd::ToggleBusinessBotPaused { peer, paused } => {
+                let req = tl::functions::account::ToggleConnectedBotPaused { peer: self.peer_ref(peer)?.into(), paused };
+                client.invoke(&req).await.map_err(|e| lf!("Бізнес-бот: {e}", "Business bot: {e}"))?;
+                self.out.send(Ev::Paid(PaidEv::BusinessBotPaused { peer, paused }));
             }
             PaidCmd::LoadRevenue(peer) => {
                 let req = tl::functions::account::GetPaidMessagesRevenue { parent_peer: None, user_id: self.peer_ref(peer)?.into() };

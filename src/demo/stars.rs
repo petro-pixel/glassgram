@@ -2,8 +2,25 @@
 //! "Show more" and the details box can be tried without the network.
 
 use crate::app::App;
-use crate::backend::{Cmd, Ev, StarsDir, StarsTx};
+use crate::backend::{Cmd, ConnectedAffiliate, Ev, StarsDir, StarsTx};
 use crate::i18n::l;
+
+thread_local! {
+    static REVOKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn affiliates() -> Vec<ConnectedAffiliate> {
+    vec![ConnectedAffiliate {
+        bot_name: "WeatherBot".into(),
+        url: "https://t.me/weather_demo_bot?start=_tgr_demo".into(),
+        date: "02.11.2026".into(),
+        commission_permille: 150,
+        duration_months: Some(12),
+        participants: 4,
+        revenue: 48,
+        revoked: REVOKED.get(),
+    }]
+}
 
 /// Transactions per demo page.
 const PAGE: usize = 6;
@@ -38,20 +55,34 @@ fn history() -> Vec<StarsTx> {
 }
 
 pub fn handle(app: &mut App, cmd: Cmd) {
-    let Cmd::LoadStars { dir, offset } = cmd else { return };
-    if offset.is_empty() {
-        app.push_event(Ev::StarsBalance { stars: 611, nanos: 500_000_000 });
+    match cmd {
+        Cmd::LoadConnectedAffiliates => {
+            app.push_event(Ev::ConnectedAffiliates(affiliates()));
+            return;
+        }
+        Cmd::RevokeAffiliate { .. } => {
+            REVOKED.set(true);
+            app.push_event(Ev::ConnectedAffiliates(affiliates()));
+            app.push_event(Ev::Notice(l!("Партнерську програму відключено", "Affiliate program disconnected").into()));
+            return;
+        }
+        Cmd::LoadStars { dir, offset } => {
+            if offset.is_empty() {
+                app.push_event(Ev::StarsBalance { stars: 611, nanos: 500_000_000 });
+            }
+            let all: Vec<StarsTx> = history()
+                .into_iter()
+                .filter(|t| match dir {
+                    StarsDir::All => true,
+                    StarsDir::Incoming => t.stars > 0,
+                    StarsDir::Outgoing => t.stars < 0,
+                })
+                .collect();
+            let from = offset.parse::<usize>().unwrap_or(0).min(all.len());
+            let to = (from + PAGE).min(all.len());
+            let next = if to < all.len() { to.to_string() } else { String::new() };
+            app.push_event(Ev::StarsHistory { dir, list: all[from..to].to_vec(), next, append: from > 0 });
+        }
+        _ => {}
     }
-    let all: Vec<StarsTx> = history()
-        .into_iter()
-        .filter(|t| match dir {
-            StarsDir::All => true,
-            StarsDir::Incoming => t.stars > 0,
-            StarsDir::Outgoing => t.stars < 0,
-        })
-        .collect();
-    let from = offset.parse::<usize>().unwrap_or(0).min(all.len());
-    let to = (from + PAGE).min(all.len());
-    let next = if to < all.len() { to.to_string() } else { String::new() };
-    app.push_event(Ev::StarsHistory { dir, list: all[from..to].to_vec(), next, append: from > 0 });
 }

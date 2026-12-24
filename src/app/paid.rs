@@ -5,13 +5,15 @@
 //! Paying Stars ourselves is not here: it waits for the payments review.
 
 use super::*;
-use crate::backend::{ExportedLink, PaidCmd, PaidEv, PaidPrice};
+use crate::backend::{BusinessBotBar, ExportedLink, PaidCmd, PaidEv, PaidPrice};
 
-/// Paid messages state: who pays us, the boxes and the Privacy → Messages extras.
+/// Paid messages state: who pays us, business bot bars, the boxes and the Privacy → Messages extras.
 #[derive(Default)]
 pub(super) struct Paid {
     /// Stars per message the people we chat with pay us (from their peer settings).
     charges: HashMap<PeerId, i64>,
+    /// Connected business bots in private chats (from the same peer settings).
+    business_bots: HashMap<PeerId, BusinessBotBar>,
     /// Chats whose peer settings were already asked for.
     asked: HashSet<PeerId>,
     /// The "Remove fee" box.
@@ -48,6 +50,15 @@ impl App {
                 Some(n) => drop(self.paid.charges.insert(peer, n)),
                 None => drop(self.paid.charges.remove(&peer)),
             },
+            PaidEv::BusinessBot { peer, bot } => match bot {
+                Some(b) => drop(self.paid.business_bots.insert(peer, b)),
+                None => drop(self.paid.business_bots.remove(&peer)),
+            },
+            PaidEv::BusinessBotPaused { peer, paused } => {
+                if let Some(b) = self.paid.business_bots.get_mut(&peer) {
+                    b.paused = paused;
+                }
+            }
             PaidEv::Revenue { peer, stars } => {
                 if let Some(r) = self.paid.remove.as_mut().filter(|r| r.peer == peer) {
                     r.revenue = Some(stars);
@@ -97,6 +108,48 @@ impl App {
         p.galley(pos2(rect.left() + 18.0, rect.center().y - g.size().y / 2.0), g, ink());
         if glass::button(ui, button, ("paid-bar-remove", peer), label, false, true).clicked() {
             self.open_remove_fee(peer, name);
+        }
+    }
+
+    /// Room the connected business bot bar takes under the header.
+    pub(super) fn business_bot_bar_h(&mut self, peer: PeerId) -> f32 {
+        if !self.chats.iter().any(|c| c.id == peer && c.kind == ChatKind::User) {
+            return 0.0;
+        }
+        if self.paid.asked.insert(peer) {
+            self.send(Cmd::Paid(PaidCmd::LoadCharge(peer)));
+        }
+        if self.paid.business_bots.contains_key(&peer) { BAR_H + 8.0 } else { 0.0 }
+    }
+
+    /// "<bot> is replying here" / "<bot> paused" with Pause/Resume and optional Manage button.
+    pub(super) fn business_bot_bar(&mut self, ui: &mut Ui, peer: PeerId, rect: Rect) {
+        let Some(bot) = self.paid.business_bots.get(&peer).cloned() else { return };
+        let p = ui.painter().clone();
+        glass::glass(&p, rect, Glass::tinted(rect.height() / 2.0, glass::chrome(), 110).with_shadow().frosted(0.96));
+        let toggle_label = if bot.paused { l!("Відновити", "Resume") } else { l!("Призупинити", "Pause") };
+        let tw = ui.fonts_mut(|f| f.layout_no_wrap(toggle_label.to_owned(), FontId::proportional(13.5), ink()).size().x) + 28.0;
+        let toggle_r = Rect::from_center_size(pos2(rect.right() - 16.0 - tw / 2.0, rect.center().y), vec2(tw, 30.0));
+        let mut right_edge = toggle_r.left() - 6.0;
+        let mut open_manage = false;
+        if !bot.manage_url.is_empty() {
+            let ml = l!("Керувати", "Manage");
+            let mw = ui.fonts_mut(|f| f.layout_no_wrap(ml.to_owned(), FontId::proportional(13.5), ink()).size().x) + 26.0;
+            let mr = Rect::from_center_size(pos2(right_edge - mw / 2.0, rect.center().y), vec2(mw, 30.0));
+            if glass::button(ui, mr, ("biz-bot-manage", peer), ml, false, true).clicked() {
+                open_manage = true;
+            }
+            right_edge = mr.left() - 8.0;
+        }
+        let name = &bot.bot_name;
+        let text = if bot.paused { lf!("{name} призупинено", "{name} paused") } else { lf!("{name} відповідає в цьому чаті", "{name} is replying here") };
+        let g = elided(ui, &text, 13.5, ink(), (right_edge - rect.left() - 24.0).max(40.0));
+        p.galley(pos2(rect.left() + 18.0, rect.center().y - g.size().y / 2.0), g, ink());
+        if glass::button(ui, toggle_r, ("biz-bot-toggle", peer), toggle_label, false, true).clicked() {
+            self.send(Cmd::Paid(PaidCmd::ToggleBusinessBotPaused { peer, paused: !bot.paused }));
+        }
+        if open_manage {
+            self.open_link(&bot.manage_url);
         }
     }
 

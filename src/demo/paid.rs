@@ -2,7 +2,7 @@
 //! the free-message links, Maria's link that makes writing to her free, and Rust Team's price.
 
 use super::*;
-use crate::backend::{ExportedLink, FreeLink, FreeTarget, PaidCmd, PaidEv, PaidPrice};
+use crate::backend::{BusinessBotBar, ExportedLink, FreeLink, FreeTarget, PaidCmd, PaidEv, PaidPrice};
 
 /// Andriy, who pays us; Maria, who charges us and sends her link for free messages.
 const PAYER: i64 = 5;
@@ -18,6 +18,8 @@ thread_local! {
     static REVOKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// Rust Team's price per message, as last saved.
     static GROUP_STARS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    /// Demo business bot pause state in Maria's chat.
+    static BIZ_PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn exempt_list() -> Vec<ChatInfo> {
@@ -45,6 +47,16 @@ pub(super) fn handle(app: &mut App, cmd: PaidCmd) {
         PaidCmd::LoadCharge(peer) => {
             let pays = peer == PeerId::user_unchecked(PAYER) && !EXEMPT.with_borrow(|e| e.contains(&PAYER));
             app.push_event(ev(PaidEv::Charge { peer, stars: pays.then_some(PAYER_STARS) }));
+            let bot = (peer == PeerId::user_unchecked(MARIA)).then(|| BusinessBotBar {
+                bot_name: "SupportBot".into(),
+                paused: BIZ_PAUSED.get(),
+                manage_url: "https://t.me/weather_demo_bot".into(),
+            });
+            app.push_event(ev(PaidEv::BusinessBot { peer, bot }));
+        }
+        PaidCmd::ToggleBusinessBotPaused { peer, paused } => {
+            BIZ_PAUSED.set(paused);
+            app.push_event(ev(PaidEv::BusinessBotPaused { peer, paused }));
         }
         PaidCmd::LoadRevenue(peer) => app.push_event(ev(PaidEv::Revenue { peer, stars: 45 })),
         PaidCmd::SetExempt { peer, exempt, .. } => {

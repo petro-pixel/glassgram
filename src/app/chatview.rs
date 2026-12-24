@@ -429,7 +429,11 @@ impl App {
         if paid_h > 0.0 {
             self.paid_bar(ui, peer, Rect::from_min_size(pos2(rect.left(), top + tr_h), vec2(rect.width(), paid_h - 8.0)));
         }
-        let tr_h = tr_h + paid_h;
+        let biz_h = self.business_bot_bar_h(peer);
+        if biz_h > 0.0 {
+            self.business_bot_bar(ui, peer, Rect::from_min_size(pos2(rect.left(), top + tr_h + paid_h), vec2(rect.width(), biz_h - 8.0)));
+        }
+        let tr_h = tr_h + paid_h + biz_h;
         if self.pin_bar_h(peer) > 0.0 && !in_topic {
             let bar = Rect::from_min_size(pos2(rect.left(), top + tr_h), vec2(rect.width(), PIN_BAR_H));
             self.pinned_bar(ui, peer, &chat, bar);
