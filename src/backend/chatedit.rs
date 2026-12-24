@@ -166,6 +166,30 @@ impl Worker {
                 client.invoke(&tl::functions::channels::ToggleAntiSpam { channel: r.into(), enabled: on }).await.map_err(err)?;
                 self.after_edit(peer);
             }
+            Cmd::SetAutotranslation { peer, enabled } => {
+                let r = self.peer_ref(peer)?;
+                let res = client.invoke(&tl::functions::channels::ToggleAutotranslation { channel: r.into(), enabled }).await;
+                match res {
+                    Ok(_) => self.after_edit(peer),
+                    Err(e) if super::account::rpc_name(&e) == Some("CHAT_NOT_MODIFIED") => {}
+                    Err(e) if super::account::rpc_name(&e).is_some_and(|n| n.starts_with("BOOSTS_REQUIRED")) => {
+                        return Err(l!("Для автоперекладу каналу потрібно більше бустів", "More boosts are needed for channel auto-translation").to_owned());
+                    }
+                    Err(e) => return Err(err(e)),
+                }
+            }
+            Cmd::SetRestrictSponsored { peer, restricted } => {
+                let r = self.peer_ref(peer)?;
+                let res = client.invoke(&tl::functions::channels::RestrictSponsoredMessages { channel: r.into(), restricted }).await;
+                match res {
+                    Ok(_) => self.after_edit(peer),
+                    Err(e) if super::account::rpc_name(&e) == Some("CHAT_NOT_MODIFIED") => {}
+                    Err(e) if super::account::rpc_name(&e).is_some_and(|n| n.starts_with("BOOSTS_REQUIRED")) => {
+                        return Err(l!("Щоб вимкнути рекламу, каналу потрібно більше бустів", "More boosts are needed to disable ads in the channel").to_owned());
+                    }
+                    Err(e) => return Err(err(e)),
+                }
+            }
             _ => {}
         }
         Ok(())

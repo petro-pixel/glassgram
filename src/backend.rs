@@ -795,9 +795,16 @@ pub enum Cmd {
     /// A statistics graph sent as a token (`stats.loadAsyncGraph`); `index` is its place in the list
     /// of the overview, or of post `msg`'s page.
     LoadStatsGraph { peer: PeerId, dc: Option<i32>, msg: Option<i32>, index: usize, token: String },
-    /// Statistics of one channel post (`stats.getMessageStats`) and who shared it publicly
-    /// (`stats.getMessagePublicForwards`).
-    LoadMessageStats { peer: PeerId, msg: i32, dc: Option<i32>, dark: bool },
+    /// Zoom into one day on a statistics graph (`stats.loadAsyncGraph` with `x`).
+    LoadStatsZoom { peer: PeerId, dc: Option<i32>, msg: Option<i32>, index: usize, token: String, x: i64 },
+    /// Statistics of one channel post or story (`stats.getMessageStats` / `getStoryStats`) and who shared it publicly.
+    LoadMessageStats { peer: PeerId, msg: i32, story: bool, dc: Option<i32>, dark: bool },
+    /// Next page of public shares for a post or story.
+    LoadMoreForwards { peer: PeerId, msg: i32, story: bool, dc: Option<i32>, offset: String },
+    /// Toggle automatic translation on a broadcast channel (`channels.toggleAutotranslation`).
+    SetAutotranslation { peer: PeerId, enabled: bool },
+    /// Turn sponsored messages on or off in a broadcast channel (`channels.restrictSponsoredMessages`).
+    SetRestrictSponsored { peer: PeerId, restricted: bool },
     /// "Recent actions" of a channel or supergroup, older than event `before`.
     LoadAdminLog { peer: PeerId, before: Option<i64> },
     /// Author signatures under channel posts (`channels.toggleSignatures`).
@@ -1254,7 +1261,9 @@ pub enum Ev {
     AdminLog { peer: PeerId, entries: Vec<AdminLogEntry>, older: bool },
     Stats { peer: PeerId, stats: Result<Box<ChannelStats>, String> },
     StatsGraph { peer: PeerId, msg: Option<i32>, index: usize, graph: GraphState },
-    MessageStats { peer: PeerId, msg: i32, stats: Result<Box<MessageStats>, String> },
+    StatsZoom { peer: PeerId, msg: Option<i32>, index: usize, graph: GraphState },
+    MessageStats { peer: PeerId, msg: i32, story: bool, stats: Result<Box<MessageStats>, String> },
+    MoreForwards { peer: PeerId, msg: i32, story: bool, forwards: Vec<PublicForward>, next: String },
     DiscussionGroups { peer: PeerId, groups: Vec<ChatInfo> },
     Participants { peer: PeerId, list: PartList, items: Vec<Participant> },
     /// An admin, restriction or ban changed: lists showing members should reload.
@@ -1585,7 +1594,7 @@ impl Worker {
             cmd @ (Cmd::LoadBoosts(_) | Cmd::ApplyBoost { .. } | Cmd::LoadBoosters { .. } | Cmd::OpenBoostLink(_)) => self.boosts_cmd(cmd).await,
             cmd @ Cmd::TransferOwnership { .. } => self.transfer_cmd(cmd).await,
             cmd @ (Cmd::LoadLanguages | Cmd::LoadLangPack { .. }) => self.langpack_cmd(cmd).await,
-            cmd @ (Cmd::LoadStats { .. } | Cmd::LoadStatsGraph { .. } | Cmd::LoadMessageStats { .. }) => self.stats_cmd(cmd).await,
+            cmd @ (Cmd::LoadStats { .. } | Cmd::LoadStatsGraph { .. } | Cmd::LoadStatsZoom { .. } | Cmd::LoadMessageStats { .. } | Cmd::LoadMoreForwards { .. }) => self.stats_cmd(cmd).await,
             cmd @ (Cmd::LoadAdminLog { .. } | Cmd::SetSignatures { .. } | Cmd::LoadDiscussionGroups(_) | Cmd::SetDiscussionGroup { .. }) => self.admin_cmd(cmd).await,
             cmd @ (Cmd::LoadParticipants { .. } | Cmd::EditAdmin { .. } | Cmd::RestrictMember { .. } | Cmd::BanMember { .. } | Cmd::UnbanMember { .. }) => self.manage_cmd(cmd).await,
             cmd @ (Cmd::LoadInviteLinks(_) | Cmd::SaveInviteLink { .. } | Cmd::RevokeInviteLink { .. } | Cmd::DeleteInviteLink { .. } | Cmd::DeleteRevokedInvites(_) | Cmd::LoadJoinRequests(_) | Cmd::AnswerJoinRequest { .. }) => self.invites_cmd(cmd).await,
@@ -1656,7 +1665,7 @@ impl Worker {
             cmd @ (Cmd::LoadSendAs(_) | Cmd::SaveSendAs { .. }) => self.send_as_cmd(cmd).await,
             cmd @ (Cmd::OpenBotStart { .. } | Cmd::StartBot { .. }) => self.bot_start_cmd(cmd).await,
             cmd @ (Cmd::SetBirthday(_) | Cmd::LoadBirthdays) => self.birthdays_cmd(cmd).await,
-            cmd @ (Cmd::EditChat { .. } | Cmd::SetChatPhoto { .. } | Cmd::SetChatRights { .. } | Cmd::SetSlowMode { .. } | Cmd::SetChatReactions { .. } | Cmd::SetMembersHidden { .. } | Cmd::SetAntiSpam { .. }) => self.chat_edit_cmd(cmd).await,
+            cmd @ (Cmd::EditChat { .. } | Cmd::SetChatPhoto { .. } | Cmd::SetChatRights { .. } | Cmd::SetSlowMode { .. } | Cmd::SetChatReactions { .. } | Cmd::SetMembersHidden { .. } | Cmd::SetAntiSpam { .. } | Cmd::SetAutotranslation { .. } | Cmd::SetRestrictSponsored { .. }) => self.chat_edit_cmd(cmd).await,
             cmd @ (Cmd::LoadGlobalPrivacy | Cmd::SetGlobalPrivacy(_) | Cmd::LoadContentSettings | Cmd::SetSensitive(_)) => self.global_privacy_cmd(cmd).await,
             cmd @ (Cmd::LoadPassword | Cmd::CheckPassword(_) | Cmd::UpdatePassword { .. } | Cmd::ConfirmPasswordEmail(_) | Cmd::ResendPasswordEmail | Cmd::CancelPasswordEmail) => self.password_cmd(cmd).await,
             cmd @ (Cmd::OpenWebApp { .. } | Cmd::OpenWebAppLink { .. } | Cmd::ProlongWebApp { .. } | Cmd::WebAppData { .. } | Cmd::WebAppMethod { .. } | Cmd::BotWriteAccess { .. } | Cmd::SharePhone { .. }) => self.webapp_cmd(cmd).await,

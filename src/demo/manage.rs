@@ -19,7 +19,7 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             };
             app.push_event(Ev::AdminLog { peer, entries, older: before.is_some() });
         }
-        Cmd::SetSignatures { .. } | Cmd::SetDiscussionGroup { .. } => app.push_event(Ev::Notice(crate::i18n::l!("Зміни збережено", "Changes saved").into())),
+        Cmd::SetSignatures { .. } | Cmd::SetAutotranslation { .. } | Cmd::SetRestrictSponsored { .. } | Cmd::SetDiscussionGroup { .. } => app.push_event(Ev::Notice(crate::i18n::l!("Зміни збережено", "Changes saved").into())),
         Cmd::LoadDiscussionGroups(peer) => {
             let groups = app.demo_chats().iter().filter(|c| c.kind == ChatKind::Group).cloned().collect();
             app.push_event(Ev::DiscussionGroups { peer, groups });

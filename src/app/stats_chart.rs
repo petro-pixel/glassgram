@@ -74,10 +74,11 @@ fn nice_range(lo: f64, hi: f64) -> (f64, f64) {
 }
 
 /// Draws the chart and its legend. `hidden` holds the series switched off in the legend;
-/// `sent_dark` says which theme the server picked colours for.
-pub(super) fn chart(ui: &mut Ui, chart: &Chart, hidden: &mut HashSet<usize>, sent_dark: bool) {
+/// `sent_dark` says which theme the server picked colours for. When `zoomable` is true, clicking
+/// a point returns its `x` timestamp so the caller can load a zoomed breakdown.
+pub(super) fn chart(ui: &mut Ui, chart: &Chart, hidden: &mut HashSet<usize>, sent_dark: bool, zoomable: bool) -> Option<i64> {
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, PLOT_H + 22.0), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, PLOT_H + 22.0), if zoomable { Sense::click() } else { Sense::hover() });
     let plot = Rect::from_min_max(pos2(rect.left() + 4.0, rect.top() + 18.0), pos2(rect.right() - 4.0, rect.top() + PLOT_H));
     let colors: Vec<Color32> = chart.series.iter().map(|s| glass::chart_color(s.color, sent_dark)).collect();
     let shown: Vec<usize> = (0..chart.series.len()).filter(|i| !hidden.contains(i)).collect();
@@ -123,7 +124,7 @@ pub(super) fn chart(ui: &mut Ui, chart: &Chart, hidden: &mut HashSet<usize>, sen
     };
     if n == 0 {
         y_labels();
-        return;
+        return None;
     }
     // Bars take a slot each; lines run from edge to edge.
     let slot = plot.width() / n as f32;
@@ -210,10 +211,18 @@ pub(super) fn chart(ui: &mut Ui, chart: &Chart, hidden: &mut HashSet<usize>, sen
     }
 
     y_labels();
+    let mut clicked_x = None;
     if let Some(k) = hover {
+        if zoomable {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if resp.clicked() {
+                clicked_x = Some(chart.x[k]);
+            }
+        }
         resp.on_hover_ui_at_pointer(|ui| tooltip(ui, chart, k, &shown, &colors));
     }
     legend(ui, chart, hidden, &colors);
+    clicked_x
 }
 
 /// The values at point `k`: the date, then one row per shown series.

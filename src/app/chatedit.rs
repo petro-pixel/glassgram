@@ -37,6 +37,8 @@ struct More {
     members_hidden: Option<bool>,
     antispam: Option<bool>,
     signatures: Option<bool>,
+    autotranslation: Option<bool>,
+    restricted_sponsored: Option<bool>,
 }
 
 fn slow_label(s: i32) -> String {
@@ -55,7 +57,14 @@ impl App {
         let channel = self.chats.iter().any(|c| c.id == peer && c.kind == ChatKind::Channel);
         let manage = (super::manage::pages_for(&d, channel), d.requests);
         let (about, rights, slowmode) = (d.about, d.rights, d.slowmode);
-        let more = More { reactions: d.reactions, members_hidden: d.members_hidden, antispam: d.antispam, signatures: d.signatures };
+        let more = More {
+            reactions: d.reactions,
+            members_hidden: d.members_hidden,
+            antispam: d.antispam,
+            signatures: d.signatures,
+            autotranslation: d.autotranslation,
+            restricted_sponsored: d.restricted_sponsored,
+        };
         let was = (title.clone(), about.clone(), rights, slowmode);
         let (linked, can_link, admin_log) = (d.linked, d.can_link, d.admin_log);
         self.paid_price_open(peer, d.paid_price);
@@ -169,10 +178,20 @@ impl App {
                 ui.checkbox(on, l!("Агресивний антиспам", "Aggressive anti-spam"));
                 ui.label(egui::RichText::new(l!("Telegram сам видалятиме більше спаму.", "Telegram will remove more spam on its own.")).color(ink_dim()).size(12.5));
             }
-            if let Some(on) = &mut e.more.signatures {
+            if e.more.signatures.is_some() || e.more.autotranslation.is_some() || e.more.restricted_sponsored.is_some() {
                 section_title(ui, l!("Дописи", "Posts"));
+            }
+            if let Some(on) = &mut e.more.signatures {
                 ui.checkbox(on, l!("Підписувати повідомлення", "Sign messages"));
                 ui.label(egui::RichText::new(l!("Під дописами адміністраторів буде їхнє ім'я.", "Admins' names will be shown under their posts.")).color(ink_dim()).size(12.5));
+            }
+            if let Some(on) = &mut e.more.autotranslation {
+                ui.checkbox(on, l!("Автоматичний переклад", "Auto-translate messages"));
+                ui.label(egui::RichText::new(l!("Telegram перекладатиме дописи для підписників іншою мовою.", "Telegram will translate posts for subscribers in other languages.")).color(ink_dim()).size(12.5));
+            }
+            if let Some(on) = &mut e.more.restricted_sponsored {
+                ui.checkbox(on, l!("Вимкнути рекламу в каналі", "Disable ads in channel"));
+                ui.label(egui::RichText::new(l!("У каналі не показуватимуться рекламні повідомлення.", "Sponsored messages will not be shown in the channel.")).color(ink_dim()).size(12.5));
             }
             super::paid::price_section(ui, &mut self.paid.price, peer);
             if e.can_link || e.linked.is_some() {
@@ -243,6 +262,12 @@ impl App {
             }
             if let Some(on) = now.signatures.filter(|s| Some(*s) != was.signatures) {
                 self.send(Cmd::SetSignatures { peer, on });
+            }
+            if let Some(enabled) = now.autotranslation.filter(|s| Some(*s) != was.autotranslation) {
+                self.send(Cmd::SetAutotranslation { peer, enabled });
+            }
+            if let Some(restricted) = now.restricted_sponsored.filter(|s| Some(*s) != was.restricted_sponsored) {
+                self.send(Cmd::SetRestrictSponsored { peer, restricted });
             }
             if let Some(cmd) = self.paid_price_save(peer) {
                 self.send(cmd);

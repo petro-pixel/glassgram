@@ -146,6 +146,10 @@ pub struct ChatDetails {
     pub antispam: Option<bool>,
     /// Author signatures under posts (channels we edit).
     pub signatures: Option<bool>,
+    /// Automatic translation for channel posts (broadcast channels we edit).
+    pub autotranslation: Option<bool>,
+    /// Sponsored messages turned off in the channel (broadcast channels we edit).
+    pub restricted_sponsored: Option<bool>,
     /// The channel's discussion group, or the group's channel.
     pub linked: Option<(PeerId, String)>,
     /// We may link or unlink a discussion group (channels we edit).
@@ -569,9 +573,11 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 });
             }
             if let Some(tl::enums::Chat::Channel(c)) = f.chats.iter().find(|c| c.id() == r.id.bare_id_unchecked()).cloned() {
+                let mut restricted_sponsored = false;
                 if let tl::enums::ChatFull::ChannelFull(full) = &full {
                     d.verification = full.bot_verification.as_ref().map(verification_of);
                     d.paid_price = super::paid::price_of(full, &c, &f.chats);
+                    restricted_sponsored = full.restricted_sponsored;
                 }
                 d.cover = super::namecolor::cover_of(c.profile_color.as_ref());
                 d.status_cover = c.emoji_status.as_ref().and_then(|s| super::namecolor::status_look(s).cover);
@@ -590,11 +596,13 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                     d.members_hidden = None;
                     d.antispam = None;
                     d.signatures = Some(c.signatures);
+                    d.autotranslation = Some(c.autotranslation);
+                    d.restricted_sponsored = Some(restricted_sponsored);
                     d.can_link = d.can_edit;
                 }
             }
             if !d.can_edit {
-                (d.reactions, d.members_hidden, d.antispam, d.signatures) = (None, None, None, None);
+                (d.reactions, d.members_hidden, d.antispam, d.signatures, d.autotranslation, d.restricted_sponsored) = (None, None, None, None, None, None);
             }
         }
     }

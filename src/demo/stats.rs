@@ -65,6 +65,17 @@ fn tile(label: &str, value: f64, prev: f64) -> StatTile {
     StatTile { label: label.to_owned(), value, prev: Some(prev), percent: false }
 }
 
+fn graph_zoom(title: &str, json: String, token: &str) -> StatsGraph {
+    let state = match parse_chart(&json) {
+        Ok(mut c) => {
+            c.zoom_token = Some(token.to_owned());
+            GraphState::Ready(c)
+        }
+        Err(e) => GraphState::Failed(e),
+    };
+    StatsGraph { title: title.to_owned(), state }
+}
+
 fn channel() -> ChannelStats {
     let joined = series(|k| (38.0 + 30.0 * wave(k, 0.4)) * weekday(k));
     let left = series(|k| 6.0 + 9.0 * wave(k, 2.1));
@@ -86,7 +97,7 @@ fn channel() -> ChannelStats {
     let source = |share: f64, seed: f64| series(|k| views[k] * share * (0.8 + 0.4 * wave(k, seed)));
     let reactions = |base: f64, seed: f64| series(move |k| (base + base * wave(k, seed)) * weekday(k));
     let graphs = vec![
-        graph(l!("Зростання", "Growth"), chart_json(days(), &[("y0", "line", l!("Підписники", "Followers"), "BLUE#3497ED", growth)], json!({}))),
+        graph_zoom(l!("Зростання", "Growth"), chart_json(days(), &[("y0", "line", l!("Підписники", "Followers"), "BLUE#3497ED", growth)], json!({})), "demo-zoom-growth"),
         graph(
             l!("Підписники", "Followers"),
             chart_json(days(), &[("y0", "line", l!("Приєдналися", "Joined"), "GREEN#3CC23F", joined.clone()), ("y1", "line", l!("Вийшли", "Left"), "RED#F34C44", left.clone())], json!({})),
@@ -253,8 +264,9 @@ fn message(msg: i32) -> MessageStats {
     let fwd = |title: &str, views: i32, story: bool| PublicForward { title: title.into(), views: Some(views), story };
     MessageStats {
         graphs: vec![graph(l!("Перегляди", "Views"), views), StatsGraph { title: l!("Реакції", "Reactions").into(), state: GraphState::Pending(format!("demo-reactions-{msg}")) }],
-        forwards_count: Some(4),
+        forwards_count: Some(6),
         forwards: vec![fwd("Rust Team 🦀", 1_204, false), fwd("Dev Digest", 3_870, false), fwd("Open Source UA", 912, false), fwd("Taras Bondar", 240, true)],
+        forwards_next: "page2".into(),
     }
 }
 
@@ -273,8 +285,24 @@ pub fn handle(app: &mut App, cmd: Cmd) {
             let stats = if megagroup { group() } else { channel() };
             app.push_event(Ev::Stats { peer, stats: Ok(Box::new(stats)) });
         }
-        Cmd::LoadMessageStats { peer, msg, .. } => {
-            app.push_event(Ev::MessageStats { peer, msg, stats: Ok(Box::new(message(msg))) });
+        Cmd::LoadMessageStats { peer, msg, story, .. } => {
+            app.push_event(Ev::MessageStats { peer, msg, story, stats: Ok(Box::new(message(msg))) });
+        }
+        Cmd::LoadMoreForwards { peer, msg, story, .. } => {
+            let fwd = |title: &str, views: i32, story: bool| PublicForward { title: title.into(), views: Some(views), story };
+            app.push_event(Ev::MoreForwards {
+                peer,
+                msg,
+                story,
+                forwards: vec![fwd("Glass Community", 640, false), fwd("Olena Koval", 180, true)],
+                next: String::new(),
+            });
+        }
+        Cmd::LoadStatsZoom { peer, msg, index, x, .. } => {
+            let hx: Vec<Value> = (0..24).map(|h| json!(x + h as i64 * 3_600_000)).collect();
+            let vals: Vec<f64> = (0..24).map(|h| 12_100.0 + h as f64 * 12.0 + 35.0 * wave(h, 0.7)).collect();
+            let json = chart_json(hx, &[("y0", "line", l!("Підписники", "Followers"), "BLUE#3497ED", vals)], json!({}));
+            app.push_event(Ev::StatsZoom { peer, msg, index, graph: graph("", json).state });
         }
         Cmd::LoadStatsGraph { peer, msg: Some(msg), index, .. } => {
             let graph = graph("", message_reactions(msg)).state;

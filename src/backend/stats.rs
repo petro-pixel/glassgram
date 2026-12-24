@@ -58,6 +58,8 @@ pub struct Chart {
     pub kind: ChartKind,
     /// Each line has its own scale (two y axes).
     pub y_scaled: bool,
+    /// Present when clicking a day loads an hourly breakdown (`stats.loadAsyncGraph` with `x`).
+    pub zoom_token: Option<String>,
 }
 
 impl Chart {
@@ -132,6 +134,8 @@ pub struct MessageStats {
     /// All public shares; `None` when the server did not say.
     pub forwards_count: Option<i32>,
     pub forwards: Vec<PublicForward>,
+    /// Offset for the next page of public shares; empty when all are loaded.
+    pub forwards_next: String,
 }
 
 impl Worker {
@@ -169,27 +173,77 @@ impl Worker {
                     out.send(Ev::StatsGraph { peer, msg, index, graph });
                 });
             }
-            Cmd::LoadMessageStats { peer, msg, dc, dark } => {
+            Cmd::LoadStatsZoom { peer, dc, msg, index, token, x } => {
+                tokio::spawn(async move {
+                    let req = tl::functions::stats::LoadAsyncGraph { token, x: Some(x) };
+                    let graph = match invoke_stats(&client, dc, &req).await {
+                        Ok((g, _)) => graph_state(g),
+                        Err(e) => GraphState::Failed(e.to_string()),
+                    };
+                    out.send(Ev::StatsZoom { peer, msg, index, graph });
+                });
+            }
+            Cmd::LoadMessageStats { peer, msg, story, dc, dark } => {
                 let r = self.peer_ref(peer)?;
                 tokio::spawn(async move {
-                    let req = tl::functions::stats::GetMessageStats { dark, channel: r.into(), msg_id: msg };
-                    let stats = match invoke_stats(&client, dc, &req).await {
-                        Ok((tl::enums::stats::MessageStats::Stats(s), dc)) => {
-                            let mut m = MessageStats {
-                                graphs: graphs(vec![(l!("Перегляди", "Views"), s.views_graph), (l!("Реакції", "Reactions"), s.reactions_by_emotion_graph)]),
-                                ..Default::default()
-                            };
-                            // Shares are a nice-to-have: the page still shows without them.
-                            let req = tl::functions::stats::GetMessagePublicForwards { channel: r.into(), msg_id: msg, offset: String::new(), limit: FORWARDS };
-                            if let Ok((tl::enums::stats::PublicForwards::Forwards(f), _)) = invoke_stats(&client, dc, &req).await {
-                                m.forwards_count = Some(f.count);
-                                m.forwards = public_forwards(f);
+                    let stats = if story {
+                        let req = tl::functions::stats::GetStoryStats { dark, peer: r.into(), id: msg };
+                        match invoke_stats(&client, dc, &req).await {
+                            Ok((tl::enums::stats::StoryStats::Stats(s), dc)) => {
+                                let mut m = MessageStats {
+                                    graphs: graphs(vec![(l!("Перегляди", "Views"), s.views_graph), (l!("Реакції", "Reactions"), s.reactions_by_emotion_graph)]),
+                                    ..Default::default()
+                                };
+                                let req = tl::functions::stats::GetStoryPublicForwards { peer: r.into(), id: msg, offset: String::new(), limit: FORWARDS };
+                                if let Ok((tl::enums::stats::PublicForwards::Forwards(f), _)) = invoke_stats(&client, dc, &req).await {
+                                    m.forwards_count = Some(f.count);
+                                    m.forwards_next = f.next_offset.clone().unwrap_or_default();
+                                    m.forwards = public_forwards(f);
+                                }
+                                Ok(Box::new(m))
                             }
-                            Ok(Box::new(m))
+                            Err(e) => Err(lf!("Статистика: {e}", "Statistics: {e}")),
                         }
-                        Err(e) => Err(lf!("Статистика: {e}", "Statistics: {e}")),
+                    } else {
+                        let req = tl::functions::stats::GetMessageStats { dark, channel: r.into(), msg_id: msg };
+                        match invoke_stats(&client, dc, &req).await {
+                            Ok((tl::enums::stats::MessageStats::Stats(s), dc)) => {
+                                let mut m = MessageStats {
+                                    graphs: graphs(vec![(l!("Перегляди", "Views"), s.views_graph), (l!("Реакції", "Reactions"), s.reactions_by_emotion_graph)]),
+                                    ..Default::default()
+                                };
+                                // Shares are a nice-to-have: the page still shows without them.
+                                let req = tl::functions::stats::GetMessagePublicForwards { channel: r.into(), msg_id: msg, offset: String::new(), limit: FORWARDS };
+                                if let Ok((tl::enums::stats::PublicForwards::Forwards(f), _)) = invoke_stats(&client, dc, &req).await {
+                                    m.forwards_count = Some(f.count);
+                                    m.forwards_next = f.next_offset.clone().unwrap_or_default();
+                                    m.forwards = public_forwards(f);
+                                }
+                                Ok(Box::new(m))
+                            }
+                            Err(e) => Err(lf!("Статистика: {e}", "Statistics: {e}")),
+                        }
                     };
-                    out.send(Ev::MessageStats { peer, msg, stats });
+                    out.send(Ev::MessageStats { peer, msg, story, stats });
+                });
+            }
+            Cmd::LoadMoreForwards { peer, msg, story, dc, offset } => {
+                let r = self.peer_ref(peer)?;
+                tokio::spawn(async move {
+                    let res = if story {
+                        let req = tl::functions::stats::GetStoryPublicForwards { peer: r.into(), id: msg, offset, limit: FORWARDS };
+                        invoke_stats(&client, dc, &req).await
+                    } else {
+                        let req = tl::functions::stats::GetMessagePublicForwards { channel: r.into(), msg_id: msg, offset, limit: FORWARDS };
+                        invoke_stats(&client, dc, &req).await
+                    };
+                    match res {
+                        Ok((tl::enums::stats::PublicForwards::Forwards(f), _)) => {
+                            let next = f.next_offset.clone().unwrap_or_default();
+                            out.send(Ev::MoreForwards { peer, msg, story, forwards: public_forwards(f), next });
+                        }
+                        Err(e) => out.send(Ev::Error(lf!("Поширення: {e}", "Shares: {e}"))),
+                    }
                 });
             }
             _ => {}
@@ -228,7 +282,10 @@ fn graph_state(g: tl::enums::StatsGraph) -> GraphState {
         tl::enums::StatsGraph::Graph(g) => {
             let tl::enums::DataJson::Json(j) = g.json;
             match parse_chart(&j.data) {
-                Ok(c) => GraphState::Ready(c),
+                Ok(mut c) => {
+                    c.zoom_token = g.zoom_token.filter(|t| !t.is_empty());
+                    GraphState::Ready(c)
+                }
                 Err(e) => GraphState::Failed(e),
             }
         }
@@ -500,7 +557,7 @@ pub fn parse_chart(json: &str) -> Result<Chart, String> {
     } else {
         ChartKind::Line
     };
-    Ok(Chart { x, series, kind, y_scaled: flag("y_scaled") && kind == ChartKind::Line })
+    Ok(Chart { x, series, kind, y_scaled: flag("y_scaled") && kind == ChartKind::Line, zoom_token: None })
 }
 
 #[cfg(test)]

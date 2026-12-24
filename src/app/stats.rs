@@ -21,17 +21,21 @@ pub(super) struct StatsView {
     hidden: HashSet<(usize, usize)>,
     /// Lazy graphs already asked for.
     asked: HashSet<usize>,
-    /// The page of one post, over the overview.
+    /// Zoomed-in breakdown for graphs whose day was clicked.
+    zoomed: HashMap<usize, GraphState>,
+    /// The page of one post or story, over the overview.
     post: Option<PostPage>,
 }
 
-/// One post's statistics.
+/// One post's or story's statistics.
 struct PostPage {
     post: PostStat,
     data: Option<MessageStats>,
     error: Option<String>,
     hidden: HashSet<(usize, usize)>,
     asked: HashSet<usize>,
+    zoomed: HashMap<usize, GraphState>,
+    more_loading: bool,
 }
 
 impl App {
@@ -69,20 +73,51 @@ impl App {
         }
     }
 
-    pub(super) fn on_message_stats(&mut self, peer: PeerId, msg: i32, stats: Result<Box<MessageStats>, String>) {
-        let Some(page) = self.stats.post.as_mut().filter(|p| self.stats.peer == Some(peer) && p.post.id == msg) else { return };
+    pub(super) fn on_stats_zoom(&mut self, peer: PeerId, msg: Option<i32>, index: usize, graph: GraphState) {
+        if self.stats.peer != Some(peer) {
+            return;
+        }
+        let zoomed = match msg {
+            None => &mut self.stats.zoomed,
+            Some(id) => {
+                let Some(p) = self.stats.post.as_mut().filter(|p| p.post.id == id) else { return };
+                &mut p.zoomed
+            }
+        };
+        zoomed.insert(index, graph);
+    }
+
+    pub(super) fn on_message_stats(&mut self, peer: PeerId, msg: i32, story: bool, stats: Result<Box<MessageStats>, String>) {
+        let Some(page) = self.stats.post.as_mut().filter(|p| self.stats.peer == Some(peer) && p.post.id == msg && p.post.story == story) else { return };
         match stats {
             Ok(s) => page.data = Some(*s),
             Err(e) => page.error = Some(e),
         }
     }
 
+    pub(super) fn on_more_forwards(&mut self, peer: PeerId, msg: i32, story: bool, forwards: Vec<PublicForward>, next: String) {
+        let Some(page) = self.stats.post.as_mut().filter(|p| self.stats.peer == Some(peer) && p.post.id == msg && p.post.story == story) else { return };
+        page.more_loading = false;
+        if let Some(d) = page.data.as_mut() {
+            d.forwards.extend(forwards);
+            d.forwards_next = next;
+        }
+    }
+
     fn open_post_stats(&mut self, post: PostStat) {
         let Some(peer) = self.stats.peer else { return };
-        let (msg, dark) = (post.id, self.stats.dark);
+        let (msg, story, dark) = (post.id, post.story, self.stats.dark);
         let dc = self.stats.data.as_ref().and_then(|d| d.dc);
-        self.stats.post = Some(PostPage { post, data: None, error: None, hidden: HashSet::new(), asked: HashSet::new() });
-        self.send(Cmd::LoadMessageStats { peer, msg, dc, dark });
+        self.stats.post = Some(PostPage {
+            post,
+            data: None,
+            error: None,
+            hidden: HashSet::new(),
+            asked: HashSet::new(),
+            zoomed: HashMap::new(),
+            more_loading: false,
+        });
+        self.send(Cmd::LoadMessageStats { peer, msg, story, dc, dark });
     }
 
     pub(super) fn stats_view(&mut self, ui: &mut Ui) {
@@ -104,6 +139,7 @@ impl App {
             0.0
         };
         let (title, caption) = match &self.stats.post {
+            Some(page) if page.post.story => (l!("Статистика історії", "Story statistics"), post_title(&page.post)),
             Some(page) => (l!("Статистика допису", "Message statistics"), post_title(&page.post)),
             None => (l!("Статистика", "Statistics"), self.stats.title.clone()),
         };
@@ -127,6 +163,7 @@ impl App {
         }
         let st = &mut self.stats;
         let mut ask = Vec::new();
+        let mut zoom_ask = Vec::new();
         let mut open = None;
         egui::ScrollArea::vertical().id_salt(("stats", peer)).auto_shrink(false).show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
@@ -143,7 +180,7 @@ impl App {
             };
             section(ui, l!("Огляд", "Overview"), &d.period);
             tiles(ui, &d.tiles);
-            graph_list(ui, &d.graphs, &mut st.hidden, &mut st.asked, st.dark, &mut ask);
+            graph_list(ui, &d.graphs, &mut st.hidden, &mut st.asked, &mut st.zoomed, st.dark, &mut ask, &mut zoom_ask);
             if !d.recent.is_empty() {
                 ui.add_space(10.0);
                 section(ui, l!("Нещодавні дописи", "Recent posts"), "");
@@ -172,18 +209,23 @@ impl App {
         for (index, token) in ask {
             self.send(Cmd::LoadStatsGraph { peer, dc, msg: None, index, token });
         }
+        for (index, token, x) in zoom_ask {
+            self.send(Cmd::LoadStatsZoom { peer, dc, msg: None, index, token, x });
+        }
         if let Some(post) = open {
             self.open_post_stats(post);
         }
     }
 
-    /// A post's page: its counters, the views and reactions graphs, then the public shares.
+    /// A post's or story's page: its counters, the views and reactions graphs, then the public shares.
     fn post_stats_body(&mut self, ui: &mut Ui, peer: PeerId) {
         let dark = self.stats.dark;
         let dc = self.stats.data.as_ref().and_then(|d| d.dc);
         let Some(page) = self.stats.post.as_mut() else { return };
         let mut ask = Vec::new();
-        egui::ScrollArea::vertical().id_salt(("stats-post", peer, page.post.id)).auto_shrink(false).show(ui, |ui| {
+        let mut zoom_ask = Vec::new();
+        let mut more_offset = None;
+        egui::ScrollArea::vertical().id_salt(("stats-post", peer, page.post.story, page.post.id)).auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             section(ui, l!("Огляд", "Overview"), &page.post.date);
             let mut counts = vec![
@@ -206,33 +248,94 @@ impl App {
                 }
                 return;
             };
-            graph_list(ui, &d.graphs, &mut page.hidden, &mut page.asked, dark, &mut ask);
+            graph_list(ui, &d.graphs, &mut page.hidden, &mut page.asked, &mut page.zoomed, dark, &mut ask, &mut zoom_ask);
             if !d.forwards.is_empty() {
                 ui.add_space(10.0);
                 section(ui, l!("Публічні поширення", "Public shares"), "");
                 for f in &d.forwards {
                     forward_row(ui, f);
                 }
+                if !d.forwards_next.is_empty() {
+                    let r = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover()).0;
+                    let label = if page.more_loading { l!("Завантаження…", "Loading…") } else { l!("Показати ще", "Show more") };
+                    if glass::button(ui, r, "stats-more-forwards", label, false, !page.more_loading).clicked() {
+                        more_offset = Some(d.forwards_next.clone());
+                    }
+                }
             }
             ui.add_space(8.0);
         });
-        let msg = Some(page.post.id);
+        let (msg_id, msg, story) = (page.post.id, Some(page.post.id), page.post.story);
+        if let Some(offset) = more_offset {
+            page.more_loading = true;
+            self.send(Cmd::LoadMoreForwards { peer, msg: msg_id, story, dc, offset });
+        }
         for (index, token) in ask {
             self.send(Cmd::LoadStatsGraph { peer, dc, msg, index, token });
+        }
+        for (index, token, x) in zoom_ask {
+            self.send(Cmd::LoadStatsZoom { peer, dc, msg, index, token, x });
         }
     }
 }
 
 /// The graphs of a page, each under its title. Lazy ones are asked for (into `ask`) once they
 /// scroll into view, as Telegram Desktop does; `hidden` keeps legend toggles per (graph, series).
-fn graph_list(ui: &mut Ui, graphs: &[StatsGraph], hidden: &mut HashSet<(usize, usize)>, asked: &mut HashSet<usize>, dark: bool, ask: &mut Vec<(usize, String)>) {
+#[allow(clippy::too_many_arguments)]
+fn graph_list(
+    ui: &mut Ui,
+    graphs: &[StatsGraph],
+    hidden: &mut HashSet<(usize, usize)>,
+    asked: &mut HashSet<usize>,
+    zoomed: &mut HashMap<usize, GraphState>,
+    dark: bool,
+    ask: &mut Vec<(usize, String)>,
+    zoom_ask: &mut Vec<(usize, String, i64)>,
+) {
     for (gi, g) in graphs.iter().enumerate() {
         ui.add_space(10.0);
+        if let Some(z) = zoomed.get(&gi).cloned() {
+            let mut zoom_out = false;
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&g.title).size(14.5).color(ink()));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if info::chip(ui, l!("← Назад", "← Zoom out"), true).clicked() {
+                        zoom_out = true;
+                    }
+                });
+            });
+            if zoom_out {
+                zoomed.remove(&gi);
+                continue;
+            }
+            match z {
+                GraphState::Ready(c) => {
+                    let mut off: HashSet<usize> = hidden.iter().filter(|(g, _)| *g == gi).map(|(_, s)| *s).collect();
+                    stats_chart::chart(ui, &c, &mut off, dark, false);
+                    hidden.retain(|(g, _)| *g != gi);
+                    hidden.extend(off.into_iter().map(|s| (gi, s)));
+                }
+                GraphState::Pending(_) => {
+                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), Sense::hover());
+                    ui.put(Rect::from_center_size(r.center(), vec2(24.0, 24.0)), egui::Spinner::new().color(ink_dim()));
+                }
+                GraphState::Failed(e) => {
+                    ui.label(egui::RichText::new(e).color(ink_dim()).size(12.5));
+                }
+            }
+            continue;
+        }
         section(ui, &g.title, "");
         match &g.state {
             GraphState::Ready(c) => {
                 let mut off: HashSet<usize> = hidden.iter().filter(|(g, _)| *g == gi).map(|(_, s)| *s).collect();
-                stats_chart::chart(ui, c, &mut off, dark);
+                let zoomable = c.zoom_token.is_some();
+                if let Some(x) = stats_chart::chart(ui, c, &mut off, dark, zoomable)
+                    && let Some(token) = &c.zoom_token
+                {
+                    zoomed.insert(gi, GraphState::Pending(token.clone()));
+                    zoom_ask.push((gi, token.clone(), x));
+                }
                 hidden.retain(|(g, _)| *g != gi);
                 hidden.extend(off.into_iter().map(|s| (gi, s)));
             }
@@ -317,12 +420,11 @@ fn tiles(ui: &mut Ui, tiles: &[StatTile]) {
     }
 }
 
-/// A recent post: its first line and date, views on the right, shares and reactions under them.
-/// Posts (not stories) open their own page on click.
+/// A recent post or story: its first line and date, views on the right, shares and reactions under them.
 fn post_row(ui: &mut Ui, post: &PostStat) -> egui::Response {
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, 50.0), if post.story { Sense::hover() } else { Sense::click() });
-    let hot = resp.hovered() && !post.story;
+    let (r, resp) = ui.allocate_exact_size(vec2(w, 50.0), Sense::click());
+    let hot = resp.hovered();
     if hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

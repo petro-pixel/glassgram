@@ -373,12 +373,12 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         }
         Cmd::OpenWebAppLink { username, .. } => app.push_event(Ev::Notice(format!("t.me/{username}"))),
         Cmd::ProlongWebApp { .. } | Cmd::WebAppData { .. } | Cmd::WebAppMethod { .. } => {}
-        cmd @ (Cmd::LoadAdminLog { .. } | Cmd::SetSignatures { .. } | Cmd::SetDiscussionGroup { .. } | Cmd::LoadDiscussionGroups { .. } | Cmd::EditChat { .. } | Cmd::SetChatPhoto { .. } | Cmd::SetChatRights { .. } | Cmd::SetSlowMode { .. } | Cmd::SetChatReactions { .. } | Cmd::SetMembersHidden { .. } | Cmd::SetAntiSpam { .. }) => manage::handle(app, cmd),
+        cmd @ (Cmd::LoadAdminLog { .. } | Cmd::SetSignatures { .. } | Cmd::SetAutotranslation { .. } | Cmd::SetRestrictSponsored { .. } | Cmd::SetDiscussionGroup { .. } | Cmd::LoadDiscussionGroups { .. } | Cmd::EditChat { .. } | Cmd::SetChatPhoto { .. } | Cmd::SetChatRights { .. } | Cmd::SetSlowMode { .. } | Cmd::SetChatReactions { .. } | Cmd::SetMembersHidden { .. } | Cmd::SetAntiSpam { .. }) => manage::handle(app, cmd),
         cmd @ Cmd::LoadStars { .. } => stars::handle(app, cmd),
         Cmd::Business(cmd) => business::handle(app, cmd),
         Cmd::Paid(cmd) => paid::handle(app, cmd),
         cmd @ (Cmd::LoadBoosts(_) | Cmd::ApplyBoost { .. } | Cmd::LoadBoosters { .. } | Cmd::OpenBoostLink(_) | Cmd::TransferOwnership { .. }) => boosts::handle(app, cmd),
-        cmd @ (Cmd::LoadStats { .. } | Cmd::LoadStatsGraph { .. } | Cmd::LoadMessageStats { .. }) => stats::handle(app, cmd),
+        cmd @ (Cmd::LoadStats { .. } | Cmd::LoadStatsGraph { .. } | Cmd::LoadStatsZoom { .. } | Cmd::LoadMessageStats { .. } | Cmd::LoadMoreForwards { .. }) => stats::handle(app, cmd),
         cmd @ (Cmd::LoadLanguages | Cmd::LoadLangPack { .. }) => langpack::handle(app, cmd),
         cmd @ (Cmd::LoadLoginSecurity | Cmd::ChangeLoginEmail(_) | Cmd::VerifyLoginEmail(_) | Cmd::DeletePasskey(_)) => login_security::handle(app, cmd),
         cmd @ (Cmd::LoadCalls { .. } | Cmd::DeleteCalls { .. }) => calls::handle(app, cmd),

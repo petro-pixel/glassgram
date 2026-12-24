@@ -89,6 +89,8 @@ pub(super) fn demo_details(peer: PeerId, kind: Option<ChatKind>) -> ChatDetails 
             d.admin = true;
             d.can_edit = true;
             d.signatures = Some(false);
+            d.autotranslation = Some(false);
+            d.restricted_sponsored = Some(false);
             d.can_link = true;
             d.admin_log = true;
             d.stats = Some(Some(2));
