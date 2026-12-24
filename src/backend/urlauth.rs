@@ -26,6 +26,15 @@ pub struct UrlAuthAsk {
     pub bot_name: String,
     /// The bot also asks to message the user.
     pub write_access: bool,
+    /// The site also asks for the user's phone number (`request_phone_number`).
+    pub request_phone: bool,
+    /// Verification codes to match with the website (`match_codes`).
+    pub match_codes: Vec<String>,
+    /// Client details reported by the server for the login session.
+    pub browser: String,
+    pub platform: String,
+    pub ip: String,
+    pub region: String,
 }
 
 /// Request fields shared by `requestUrlAuth` and `acceptUrlAuth`: a button or a URL.
@@ -69,7 +78,19 @@ impl Worker {
                             tl::enums::User::User(u) => [u.first_name.as_deref(), u.last_name.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" "),
                             tl::enums::User::Empty(_) => String::new(),
                         };
-                        self.out.send(Ev::UrlAuthAsk(UrlAuthAsk { from, url, domain: r.domain, bot_name, write_access: r.request_write_access }));
+                        self.out.send(Ev::UrlAuthAsk(UrlAuthAsk {
+                            from,
+                            url,
+                            domain: r.domain,
+                            bot_name,
+                            write_access: r.request_write_access,
+                            request_phone: r.request_phone_number,
+                            match_codes: r.match_codes.unwrap_or_default(),
+                            browser: r.browser.unwrap_or_default(),
+                            platform: r.platform.unwrap_or_default(),
+                            ip: r.ip.unwrap_or_default(),
+                            region: r.region.unwrap_or_default(),
+                        }));
                     }
                     Ok(tl::enums::UrlAuthResult::Accepted(a)) => self.out.send(Ev::UrlAuthOpen(a.url.unwrap_or(url))),
                     // No login offered: the button or link is an ordinary address.
@@ -80,9 +101,18 @@ impl Worker {
                     }
                 }
             }
-            Cmd::AcceptUrlAuth { from, url, write_allowed } => {
+            Cmd::AcceptUrlAuth { from, url, write_allowed, share_phone, match_code } => {
                 let (peer, msg_id, button_id, link) = target(self, &from, &url)?;
-                let req = tl::functions::messages::AcceptUrlAuth { write_allowed, share_phone_number: false, peer, msg_id, button_id, url: link, match_code: None, tonconnect_session: None };
+                let req = tl::functions::messages::AcceptUrlAuth {
+                    write_allowed,
+                    share_phone_number: share_phone,
+                    peer,
+                    msg_id,
+                    button_id,
+                    url: link,
+                    match_code,
+                    tonconnect_session: None,
+                };
                 let res = client.invoke(&req).await.map_err(|e| lf!("Не вдалося увійти: {e}", "Could not log in: {e}"))?;
                 // The signed address from the server; without one, the plain one.
                 let open = match res {

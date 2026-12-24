@@ -62,8 +62,8 @@ impl App {
                 }
             }
             _ if attachbots::tme_start_attach(&target).is_some() => {
-                if let Some((username, start_param)) = attachbots::tme_start_attach(&target) {
-                    self.send(Cmd::OpenAttachLink { peer, username, start_param });
+                if let Some(s) = attachbots::tme_start_attach(&target) {
+                    self.send(Cmd::OpenAttachLink { peer, username: s.bot, start_param: s.param, choose: s.choose });
                 }
             }
             _ if tme_web_app(&target).is_some() => {

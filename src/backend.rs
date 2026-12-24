@@ -186,7 +186,7 @@ pub use polls::{NewPoll, PollMedia, PollVoter};
 pub use todo::NewTodo;
 pub use webapp::{WebAppKind, WebAppOpened};
 mod attachbots;
-pub use attachbots::{AttachBot, AttachPeer};
+pub use attachbots::{AttachBot, AttachPeer, svg_icon_image};
 mod urlauth;
 pub use urlauth::{UrlAuthAsk, UrlAuthFrom};
 pub use notify::{NotifyException, NotifyScope};
@@ -491,8 +491,8 @@ pub enum Cmd {
     SharePhone { bot: PeerId },
     /// Attachment menu bots, unless the list with `hash` is still current (`Ev::AttachBots`).
     LoadAttachBots { hash: i64 },
-    /// `t.me/<bot>?startattach[=…]` clicked in `peer`: the bot's attachment menu entry.
-    OpenAttachLink { peer: PeerId, username: String, start_param: String },
+    /// `t.me/<bot>?startattach[=…][&choose=…]` clicked in `peer`: the bot's attachment menu entry.
+    OpenAttachLink { peer: PeerId, username: String, start_param: String, choose: Vec<AttachPeer> },
     /// Add a bot to the attachment menu or remove it, after the user agreed.
     ToggleAttachBot { bot: PeerId, enabled: bool, write_allowed: bool },
     /// The `url_auth_domains` list from the app config.
@@ -500,7 +500,7 @@ pub enum Cmd {
     /// A login button or link: does the site offer logging in with Telegram?
     RequestUrlAuth { from: UrlAuthFrom, url: String },
     /// The user agreed to log in; the answer is the signed URL to open.
-    AcceptUrlAuth { from: UrlAuthFrom, url: String, write_allowed: bool },
+    AcceptUrlAuth { from: UrlAuthFrom, url: String, write_allowed: bool, share_phone: bool, match_code: Option<String> },
     /// The user chose "Don't log in" for a link; the server is told, as Telegram Desktop does.
     DeclineUrlAuth { url: String },
     /// New title and / or description of a group or channel (`None` — unchanged).
@@ -862,6 +862,8 @@ pub enum ImgKey {
     Wall(i64),
     /// An Instant View or bot preview picture, or a video cover (by photo or document id).
     Page(i64),
+    /// An attachment menu bot's rasterized SVG icon mask (white RGBA, tinted by the UI).
+    AttachIcon(PeerId),
 }
 
 pub enum Ev {
@@ -1055,7 +1057,7 @@ pub enum Ev {
     /// The attachment menu bots and the hash of this list.
     AttachBots { hash: i64, bots: Vec<AttachBot> },
     /// The bot of a `startattach` link clicked in `peer`.
-    AttachBotFound { peer: PeerId, bot: AttachBot, start_param: String },
+    AttachBotFound { peer: PeerId, bot: AttachBot, start_param: String, choose: Vec<AttachPeer> },
     /// A bot was added to the attachment menu or removed.
     AttachBotToggled { bot: PeerId, enabled: bool },
     /// `updateAttachMenuBots`: the menu changed (e.g. on another device), so it is loaded again.

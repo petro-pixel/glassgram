@@ -1,13 +1,18 @@
 //! Bots in the attachment menu (`messages.getAttachMenuBots`): their mini apps open for the
 //! current chat from the 📎 menu. `t.me/<bot>?startattach` adds a bot after the user agrees.
 
+use eframe::egui::ColorImage;
 use grammers_client::peer::{Peer, User};
 use grammers_client::session::types::PeerId;
 use grammers_client::tl;
 
 use super::convert::peer_title;
-use super::{Cmd, Ev, Worker};
+use super::loader::DocLoc;
+use super::{Cmd, Ev, ImgKey, Worker};
 use crate::i18n::lf;
+
+/// Largest SVG icon downloaded for an attachment menu bot.
+const MAX_SVG_BYTES: i64 = 64 * 1024;
 
 /// Chat types an attachment menu bot works in (`AttachMenuPeerType`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +39,59 @@ pub struct AttachBot {
     pub write_access: bool,
     /// Shown in the 📎 menu (some bots live only in the side menu).
     pub in_menu: bool,
+    /// Shown in the side / new-chat menu (`show_in_side_menu`).
+    pub in_side_menu: bool,
+}
+
+/// Turns a monochrome SVG into a white-alpha `ColorImage` so egui can tint it with `ink()`.
+pub fn svg_icon_image(svg: &str) -> Option<ColorImage> {
+    let (mask, w) = crate::wallpaper::pattern_mask(svg, 36)?;
+    let h = mask.len() / w as usize;
+    let mut rgba = Vec::with_capacity(mask.len() * 4);
+    for a in mask {
+        rgba.extend_from_slice(&[255, 255, 255, a]);
+    }
+    Some(ColorImage::from_rgba_unmultiplied([w as usize, h], &rgba))
+}
+
+fn pick_svg_icon(icons: &[tl::enums::AttachMenuBotIcon]) -> Option<tl::types::Document> {
+    let docs: Vec<(&str, &tl::types::Document)> = icons
+        .iter()
+        .filter_map(|tl::enums::AttachMenuBotIcon::Icon(i)| match &i.icon {
+            tl::enums::Document::Document(d) if d.mime_type == "image/svg+xml" && d.size > 0 && d.size <= MAX_SVG_BYTES => Some((i.name.as_str(), d)),
+            _ => None,
+        })
+        .collect();
+    for preferred in ["default_static", "macos_side_menu", "ios_static"] {
+        if let Some((_, d)) = docs.iter().find(|(n, _)| *n == preferred) {
+            return Some((*d).clone());
+        }
+    }
+    docs.first().map(|(_, d)| (*d).clone())
+}
+
+fn spawn_bot_icon(client: grammers_client::Client, out: super::Emitter, bot: PeerId, doc: tl::types::Document) {
+    let path = crate::platform::data_dir().join("cache").join(format!("attach_{}.svg", doc.id));
+    tokio::spawn(async move {
+        if !path.exists() {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let part = path.with_extension("part");
+            if client.download_media(&DocLoc { doc, thumb: String::new() }, &part).await.is_err() {
+                let _ = std::fs::remove_file(&part);
+                return;
+            }
+            if std::fs::rename(&part, &path).is_err() {
+                let _ = std::fs::remove_file(&part);
+                return;
+            }
+        }
+        let Ok(svg) = std::fs::read_to_string(&path) else { return };
+        if let Some(image) = svg_icon_image(&svg) {
+            out.send(Ev::Image { key: ImgKey::AttachIcon(bot), image });
+        }
+    });
 }
 
 impl Worker {
@@ -41,7 +99,7 @@ impl Worker {
         let client = self.client()?;
         match cmd {
             Cmd::LoadAttachBots { hash } => self.load_attach_bots(hash).await?,
-            Cmd::OpenAttachLink { peer, username, start_param } => {
+            Cmd::OpenAttachLink { peer, username, start_param, choose } => {
                 let bot = self.resolve(&username).await?;
                 let b = self.peer_ref(bot)?;
                 let tl::enums::AttachMenuBotsBot::Bot(res) = client
@@ -49,8 +107,11 @@ impl Worker {
                     .await
                     .map_err(|e| lf!("@{username} не працює в меню вкладень: {e}", "@{username} doesn't work in the attachment menu: {e}"))?;
                 let users = self.remember_users(res.users).await;
-                if let Some(bot) = attach_bot(res.bot, &users) {
-                    self.out.send(Ev::AttachBotFound { peer, bot, start_param });
+                if let Some((bot, icon)) = attach_bot(res.bot, &users) {
+                    if let Some(doc) = icon {
+                        spawn_bot_icon(client.clone(), self.out.clone(), bot.bot, doc);
+                    }
+                    self.out.send(Ev::AttachBotFound { peer, bot, start_param, choose });
                 }
             }
             Cmd::ToggleAttachBot { bot, enabled, write_allowed } => {
@@ -75,7 +136,15 @@ impl Worker {
             .map_err(|e| lf!("Меню вкладень: {e}", "Attachment menu: {e}"))?;
         let tl::enums::AttachMenuBots::Bots(res) = res else { return Ok(()) };
         let users = self.remember_users(res.users).await;
-        let bots = res.bots.into_iter().filter_map(|b| attach_bot(b, &users)).collect();
+        let mut bots = Vec::new();
+        for raw in res.bots {
+            if let Some((bot, icon)) = attach_bot(raw, &users) {
+                if let Some(doc) = icon {
+                    spawn_bot_icon(client.clone(), self.out.clone(), bot.bot, doc);
+                }
+                bots.push(bot);
+            }
+        }
         self.out.send(Ev::AttachBots { hash: res.hash, bots });
         Ok(())
     }
@@ -94,10 +163,11 @@ impl Worker {
     }
 }
 
-/// Our view of a bot; `None` when its user didn't come with it.
-fn attach_bot(raw: tl::enums::AttachMenuBot, users: &[Peer]) -> Option<AttachBot> {
+/// Our view of a bot and its SVG icon document if present; `None` when its user didn't come with it.
+fn attach_bot(raw: tl::enums::AttachMenuBot, users: &[Peer]) -> Option<(AttachBot, Option<tl::types::Document>)> {
     let tl::enums::AttachMenuBot::Bot(b) = raw;
     let user = users.iter().find(|p| p.id().bare_id_unchecked() == b.bot_id)?;
+    let icon = pick_svg_icon(&b.icons);
     let peer_types = b
         .peer_types
         .unwrap_or_default()
@@ -110,12 +180,16 @@ fn attach_bot(raw: tl::enums::AttachMenuBot, users: &[Peer]) -> Option<AttachBot
             tl::enums::AttachMenuPeerType::Broadcast => AttachPeer::Channel,
         })
         .collect();
-    Some(AttachBot {
-        bot: user.id(),
-        name: peer_title(user),
-        peer_types,
-        inactive: b.inactive,
-        write_access: b.request_write_access,
-        in_menu: b.show_in_attach_menu,
-    })
+    Some((
+        AttachBot {
+            bot: user.id(),
+            name: peer_title(user),
+            peer_types,
+            inactive: b.inactive,
+            write_access: b.request_write_access,
+            in_menu: b.show_in_attach_menu,
+            in_side_menu: b.show_in_side_menu,
+        },
+        icon,
+    ))
 }

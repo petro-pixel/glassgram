@@ -93,6 +93,9 @@ impl App {
         }
         if glass::icon_button(ui, rect, "new-chat", Icon::Pencil, open, true).on_hover_text(l!("Новий чат", "New chat")).clicked() {
             self.new_chat_menu = if open { None } else { Some(rect) };
+            if !open {
+                self.attach_bots_load();
+            }
         }
     }
 
@@ -116,10 +119,15 @@ impl App {
             (Item::Calls, Icon::Phone, l!("Дзвінки", "Calls")),
             (Item::Communities, Icon::Users, l!("Спільноти", "Communities")),
         ];
-        let rect = Rect::from_min_size(pos2(anchor.right() - 220.0, anchor.bottom() + 8.0), vec2(220.0, items.len() as f32 * 40.0 + 16.0));
+        let items_len = items.len();
+        let bots = self.side_menu_bots();
+        let sep_h = if bots.is_empty() { 0.0 } else { 9.0 };
+        let rect = Rect::from_min_size(pos2(anchor.right() - 220.0, anchor.bottom() + 8.0), vec2(220.0, (items_len + bots.len()) as f32 * 40.0 + sep_h + 16.0));
         glass::glass(ui.painter(), rect, Glass::panel(20.0).with_shadow());
         ui.interact(rect, ui.scope_id().with("new-chat-panel"), Sense::click());
         let mut pick = None;
+        let mut pick_bot = None;
+        let mut remove_bot = None;
         for (k, (kind, icon, label)) in items.into_iter().enumerate() {
             let r = Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + 8.0 + k as f32 * 40.0), vec2(rect.width() - 16.0, 40.0));
             let resp = ui.interact(r, ui.scope_id().with(("new-chat-item", k)), Sense::click());
@@ -134,7 +142,39 @@ impl App {
                 pick = Some(kind);
             }
         }
-        if let Some(Item::Calls) = pick {
+        if !bots.is_empty() {
+            let sy = rect.top() + 8.0 + items_len as f32 * 40.0 + 4.0;
+            ui.painter().line_segment([pos2(rect.left() + 16.0, sy), pos2(rect.right() - 16.0, sy)], egui::Stroke::new(1.0, glass::veil(24)));
+            for (k, b) in bots.iter().enumerate() {
+                let r = Rect::from_min_size(pos2(rect.left() + 8.0, sy + 5.0 + k as f32 * 40.0), vec2(rect.width() - 16.0, 40.0));
+                let resp = ui.interact(r, ui.scope_id().with(("side-bot-item", b.bot)), Sense::click()).on_hover_text(l!("Правий клік — прибрати з меню", "Right-click to remove from the menu"));
+                let p = ui.painter();
+                if resp.hovered() {
+                    p.rect_filled(r, 12.0, glass::veil(16));
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let icon_r = Rect::from_center_size(pos2(r.left() + 20.0, r.center().y), vec2(20.0, 20.0));
+                if let Some(svg) = self.textures.get(&ImgKey::AttachIcon(b.bot)) {
+                    p.image(svg.id(), icon_r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), ink());
+                } else {
+                    let tex = self.textures.get(&ImgKey::Avatar(b.bot));
+                    glass::avatar(p, icon_r.center(), 10.0, &b.name, b.bot.bare_id_unchecked(), None, tex);
+                }
+                p.galley(pos2(r.left() + 44.0, r.center().y - 9.0), elided(ui, &b.name, 14.5, ink(), r.width() - 52.0), ink());
+                if resp.secondary_clicked() {
+                    remove_bot = Some(b.clone());
+                } else if resp.clicked() {
+                    pick_bot = Some(b.bot);
+                }
+            }
+        }
+        if let Some(bot) = pick_bot {
+            self.new_chat_menu = None;
+            self.open_web_app(bot, bot, crate::backend::WebAppKind::Attach { start_param: String::new() }, String::new());
+        } else if let Some(bot) = remove_bot {
+            self.new_chat_menu = None;
+            self.ask_remove_attach_bot(bot);
+        } else if let Some(Item::Calls) = pick {
             self.new_chat_menu = None;
             self.open_calls();
         } else if let Some(Item::Communities) = pick {
