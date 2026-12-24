@@ -172,6 +172,9 @@ impl App {
         self.scroll.unseen_below = 0;
         self.send(Cmd::LoadPinned(peer));
         self.open_sponsored(peer);
+        if self.chats.iter().any(|c| c.id == peer && c.kind == ChatKind::Group) {
+            self.open_welcome(peer);
+        }
         let (mentions, reactions) = self.chats.iter().find(|c| c.id == peer).map_or((0, 0), |c| (c.unread_mentions, c.unread_reactions));
         if mentions > 0 {
             self.send(Cmd::LoadUnreadMarks { peer, reactions: false });

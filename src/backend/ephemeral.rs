@@ -19,6 +19,8 @@ pub struct EphemeralMsg {
     pub id: i32,
     /// The bot that sent it.
     pub from: String,
+    /// Whether this is a group welcome message (`ephemeral.getWelcomeMessages`).
+    pub welcome: bool,
     pub text: String,
     pub spans: Vec<Span>,
     pub buttons: Vec<Vec<Button>>,
@@ -34,6 +36,7 @@ fn convert(m: &tl::enums::EphemeralMessage, names: &Names) -> EphemeralMsg {
         peer,
         id: m.id,
         from: names.lock().unwrap().get(&from).cloned().unwrap_or_default(),
+        welcome: m.welcome_template,
         spans,
         text,
         buttons: markup_buttons(m.reply_markup.clone(), from.bare_id_unchecked()),
@@ -52,16 +55,51 @@ pub(super) fn update_event(u: &tl::enums::Update, names: &Names) -> Option<Ev> {
 
 impl Worker {
     pub(super) async fn ephemeral_cmd(&mut self, cmd: Cmd) -> Result<(), String> {
-        let Cmd::PressEphemeral { peer, id, data } = cmd else { return Ok(()) };
         let client = self.client()?;
-        let req = tl::functions::ephemeral::GetCallbackAnswer { peer: self.peer_ref(peer)?.into(), id, data: Some(data) };
         let out = self.out.clone();
-        tokio::spawn(async move {
-            match client.invoke(&req).await {
-                Ok(a) => super::inline::bot_answer(&out, a),
-                Err(e) => out.send(Ev::Error(lf!("Кнопка: {e}", "Button: {e}"))),
+        match cmd {
+            Cmd::PressEphemeral { peer, id, data } => {
+                let req = tl::functions::ephemeral::GetCallbackAnswer { peer: self.peer_ref(peer)?.into(), id, data: Some(data) };
+                tokio::spawn(async move {
+                    match client.invoke(&req).await {
+                        Ok(a) => super::inline::bot_answer(&out, a),
+                        Err(e) => out.send(Ev::Error(lf!("Кнопка: {e}", "Button: {e}"))),
+                    }
+                });
             }
-        });
+            Cmd::LoadWelcomeMessages(peer) => {
+                let req = tl::functions::ephemeral::GetWelcomeMessages { peer: self.peer_ref(peer)?.into(), hash: 0 };
+                let names = self.names.clone();
+                tokio::spawn(async move {
+                    match client.invoke(&req).await {
+                        Ok(tl::enums::ephemeral::WelcomeMessages::Messages(w)) => {
+                            let msgs = w
+                                .messages
+                                .iter()
+                                .map(|m| {
+                                    let mut msg = convert(m, &names);
+                                    msg.peer = peer;
+                                    msg.welcome = true;
+                                    msg
+                                })
+                                .collect();
+                            out.send(Ev::WelcomeMessages { peer, msgs });
+                        }
+                        Ok(tl::enums::ephemeral::WelcomeMessages::NotModified) => {}
+                        Err(e) => super::log_error(&format!("welcome messages: {e}")),
+                    }
+                });
+            }
+            Cmd::DismissWelcomeMessages(peer) => {
+                let req = tl::functions::ephemeral::DeleteAllWelcomeMessages { peer: self.peer_ref(peer)?.into() };
+                tokio::spawn(async move {
+                    if let Err(e) = client.invoke(&req).await {
+                        crate::errlog::record(&format!("dismiss welcome messages: {e}"));
+                    }
+                });
+            }
+            _ => {}
+        }
         Ok(())
     }
 }
@@ -100,5 +138,34 @@ mod tests {
         assert_eq!((m.id, m.from.as_str(), m.text.as_str()), (5, "Group Bot", "only for you"));
         let gone = tl::enums::Update::DeleteEphemeralMessages(tl::types::UpdateDeleteEphemeralMessages { peer: tl::types::PeerChannel { channel_id: 900 }.into(), ids: vec![5] });
         assert!(matches!(update_event(&gone, &names), Some(Ev::EphemeralGone { ids, .. }) if ids == [5]));
+    }
+
+    #[test]
+    fn welcome_message_flag_is_preserved() {
+        let bot = PeerId::user_unchecked(77);
+        let names: Names = std::sync::Arc::new(std::sync::Mutex::new([(bot, "Welcome Bot".to_owned())].into()));
+        let msg = tl::types::EphemeralMessage {
+            out: false,
+            welcome_template: true,
+            invert_media: false,
+            noforwards: false,
+            id: 9,
+            from_id: tl::types::PeerUser { user_id: 77 }.into(),
+            peer_id: Some(tl::types::PeerChannel { channel_id: 900 }.into()),
+            receiver_id: 1,
+            top_msg_id: None,
+            date: 0,
+            message: "Welcome aboard".into(),
+            entities: None,
+            media: None,
+            reply_markup: None,
+            reply_to: None,
+            rich_message: None,
+            chat_instance: None,
+            anchor_msg_id: None,
+        };
+        let converted = convert(&msg.into(), &names);
+        assert!(converted.welcome);
+        assert_eq!(converted.from, "Welcome Bot");
     }
 }

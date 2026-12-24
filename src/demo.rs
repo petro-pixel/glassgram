@@ -302,6 +302,8 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::GiveawayInfo { peer, id } => giveaways::info(app, peer, id),
         Cmd::GameScores { peer, id } => games::scores(app, peer, id),
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),
+        Cmd::LoadWelcomeMessages(peer) => ephemeral::welcome(app, peer),
+        Cmd::DismissWelcomeMessages(_) => {}
         cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => communities::handle(app, cmd),
         cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. } | Cmd::SetMemberTag { .. }) => factcheck::handle(app, cmd),
         cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => widgets::handle(app, cmd),
@@ -842,7 +844,7 @@ fn game_message(base: Msg) -> Msg {
         iv: false,
         card: CardKind::Game,
     };
-    let play = Button { text: l!("Грати в Cloud Catcher", "Play Cloud Catcher").into(), action: ButtonAction::Game, style: crate::backend::ButtonStyle::Plain };
+    let play = Button { text: l!("Грати в Cloud Catcher", "Play Cloud Catcher").into(), action: ButtonAction::Game, style: crate::backend::ButtonStyle::Plain, icon: None };
     Msg { id: 50, text: String::new(), webpage: Some(page), buttons: vec![vec![play]], ..base }
 }
 
@@ -858,17 +860,18 @@ fn invoice_message(base: Msg) -> Msg {
         iv: false,
         card: CardKind::Invoice,
     };
-    let pay = Button { text: l!("Сплатити ⭐ 50", "Pay ⭐ 50").into(), action: ButtonAction::Other, style: Default::default() };
+    let pay = Button { text: l!("Сплатити ⭐ 50", "Pay ⭐ 50").into(), action: ButtonAction::Other, style: Default::default(), icon: None };
     Msg { id: 51, text: String::new(), webpage: Some(page), buttons: vec![vec![pay]], ..base }
 }
 
 fn weather_buttons() -> Vec<Vec<Button>> {
     use crate::backend::ButtonStyle;
-    let b = |text: &str, action| Button { text: text.into(), action, style: ButtonStyle::Plain };
-    // Bots may colour their buttons (`keyboardButtonStyle`).
+    let b = |text: &str, action| Button { text: text.into(), action, style: ButtonStyle::Plain, icon: None };
+    // Bots may colour their buttons (`keyboardButtonStyle`) and add a custom emoji icon.
     let styled = |style, b: Button| Button { style, ..b };
+    let with_icon = |style, icon, b: Button| Button { style, icon: Some(icon), ..b };
     vec![
-        vec![styled(ButtonStyle::Success, b("Refresh", ButtonAction::Callback(b"now".to_vec()))), b("Tomorrow", ButtonAction::Callback(b"tomorrow".to_vec()))],
+        vec![with_icon(ButtonStyle::Success, 9003, b("Refresh", ButtonAction::Callback(b"now".to_vec()))), b("Tomorrow", ButtonAction::Callback(b"tomorrow".to_vec()))],
         vec![b("Weather map",ButtonAction::Url("https://www.windy.com".into())), b("Radar", ButtonAction::WebApp { url: "https://example.org/radar".into(), simple: false, bot: 6 })],
         vec![styled(ButtonStyle::Primary, b("Log in to the site", ButtonAction::UrlAuth { url: "https://example.org/weather/login".into(), button_id: 3 }))],
         vec![styled(ButtonStyle::Danger, b("Unsubscribe", ButtonAction::Callback(b"stop".to_vec())))],

@@ -404,6 +404,10 @@ pub enum Cmd {
     SetCommunityLink { id: i64, access_hash: i64, peer: PeerId, linked: bool },
     /// A callback button on an ephemeral message.
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
+    /// Loads group welcome messages (`ephemeral.getWelcomeMessages`); answered with `Ev::WelcomeMessages`.
+    LoadWelcomeMessages(PeerId),
+    /// Dismisses a group's welcome messages (`ephemeral.deleteAllWelcomeMessages`).
+    DismissWelcomeMessages(PeerId),
     /// Where a giveaway stands for us (`payments.getGiveawayInfo`); answered with `Ev::GiveawayInfo`.
     GiveawayInfo { peer: PeerId, id: i32 },
     /// Who gave a Premium gift code and whether it is used (`payments.checkGiftCode`); answered with `Ev::GiftCode`.
@@ -1144,6 +1148,8 @@ pub enum Ev {
     /// A new or edited message only we see.
     Ephemeral(EphemeralMsg),
     EphemeralGone { peer: PeerId, ids: Vec<i32> },
+    /// Group welcome messages from `ephemeral.getWelcomeMessages`.
+    WelcomeMessages { peer: PeerId, msgs: Vec<EphemeralMsg> },
     /// A giveaway's state for us in words, or the server's error.
     GiveawayInfo { peer: PeerId, id: i32, result: Result<String, String> },
     /// What a gift code is, or the server's error in words.
@@ -1593,7 +1599,7 @@ impl Worker {
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ (Cmd::GiftCodeCheck(_) | Cmd::GiftCodeApply(_)) => self.giftcodes_cmd(cmd).await,
             cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,
-            cmd @ Cmd::PressEphemeral { .. } => self.ephemeral_cmd(cmd).await,
+            cmd @ (Cmd::PressEphemeral { .. } | Cmd::LoadWelcomeMessages(_) | Cmd::DismissWelcomeMessages(_)) => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
             cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
             cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. }) => self.factcheck_cmd(cmd).await,

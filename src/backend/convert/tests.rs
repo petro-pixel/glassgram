@@ -837,6 +837,12 @@ fn unsupported_media_is_flagged() {
 #[test]
 fn inline_keyboard_buttons() {
     let button = |text: &str, r#type: tl::enums::InlineButtonType| tl::enums::KeyboardInlineButton::from(tl::types::KeyboardInlineButton { style: None, text: text.into(), r#type });
+    let styled = tl::types::KeyboardInlineButton {
+        style: Some(tl::types::KeyboardButtonStyle { bg_primary: true, bg_danger: false, bg_success: false, icon: Some(9001) }.into()),
+        text: "Іконка".into(),
+        r#type: tl::types::InlineButtonTypeCallback { requires_password: false, data: b"icon".to_vec() }.into(),
+    }
+    .into();
     let markup = tl::types::ReplyInlineMarkup {
         force_reply: false,
         rows: vec![
@@ -848,7 +854,7 @@ fn inline_keyboard_buttons() {
             }
             .into(),
             tl::types::KeyboardInlineButtonRow { buttons: vec![button("Код", tl::types::InlineButtonTypeCopy { copy_text: "GG-2026".into() }.into()), button("Гра", tl::enums::InlineButtonType::Game)] }.into(),
-            tl::types::KeyboardInlineButtonRow { buttons: vec![button("Увійти", tl::types::InlineButtonTypeUrlAuth { fwd_text: None, url: "https://example.org/login".into(), button_id: 7 }.into())] }.into(),
+            tl::types::KeyboardInlineButtonRow { buttons: vec![button("Увійти", tl::types::InlineButtonTypeUrlAuth { fwd_text: None, url: "https://example.org/login".into(), button_id: 7 }.into()), styled] }.into(),
         ],
     };
     let raw = tl::types::Message { reply_markup: Some(markup.into()), ..message(40, peer_user(BOT), None, "Погода на сьогодні") };
@@ -862,6 +868,7 @@ fn inline_keyboard_buttons() {
     assert!(matches!(rows[1][1], ("Гра", ButtonAction::Game)));
     // The login button keeps its id: `requestUrlAuth` names the button, not the address.
     assert!(matches!(rows[2][0], ("Увійти", ButtonAction::UrlAuth { url, button_id: 7 }) if url == "https://example.org/login"));
+    assert_eq!((m.buttons[2][1].style, m.buttons[2][1].icon), (ButtonStyle::Primary, Some(9001)));
 }
 
 #[test]

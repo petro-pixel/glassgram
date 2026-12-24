@@ -131,10 +131,10 @@ pub(super) fn bot_buttons(ui: &mut Ui, m: &Msg, x: f32, width: f32) -> Option<Ac
             };
             let id = ("bot-btn", m.id, i, j);
             let resp = match b.style {
-                backend::ButtonStyle::Plain => glass::button(ui, br, id, &label, false, true),
-                backend::ButtonStyle::Primary => glass::button(ui, br, id, &label, true, true),
-                backend::ButtonStyle::Danger => glass::tone_button(ui, br, id, &label, glass::DANGER),
-                backend::ButtonStyle::Success => glass::tone_button(ui, br, id, &label, glass::SUCCESS),
+                backend::ButtonStyle::Plain => glass::styled_button(ui, br, id, &label, false, true, b.icon),
+                backend::ButtonStyle::Primary => glass::styled_button(ui, br, id, &label, true, true, b.icon),
+                backend::ButtonStyle::Danger => glass::tone_button_icon(ui, br, id, &label, glass::DANGER, b.icon),
+                backend::ButtonStyle::Success => glass::tone_button_icon(ui, br, id, &label, glass::SUCCESS, b.icon),
             };
             if resp.clicked() {
                 action = Some(Action::Button(m.id, i, j));

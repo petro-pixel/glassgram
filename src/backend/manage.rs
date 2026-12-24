@@ -28,7 +28,7 @@ pub struct AdminRights {
     /// Groups: post as the group itself.
     pub anonymous: bool,
     pub add_admins: bool,
-    /// Set other members' tags (kept as the server has it; the admin box has no switch yet).
+    /// Set other members' tags (`manage_ranks`).
     pub manage_ranks: bool,
 }
 

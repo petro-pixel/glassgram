@@ -169,6 +169,8 @@ pub struct ChatDetails {
     pub tag_self: bool,
     /// Join requests waiting for approval (admins who may invite).
     pub requests: i32,
+    /// The group has welcome messages for new members (`has_welcome_messages`).
+    pub has_welcome_messages: bool,
     /// The cover from the profile colour.
     pub cover: super::ProfileCover,
     /// The cover of a collectible status, which goes over that one while it's worn.
@@ -516,6 +518,7 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 d.invite = invite_link(c.exported_invite);
                 d.ttl = c.ttl_period.unwrap_or(0);
                 d.requests = c.requests_pending.unwrap_or(0);
+                d.has_welcome_messages = c.has_welcome_messages;
                 d.reactions = Some(ReactionMode::from_raw(c.available_reactions.as_ref()));
                 if let tl::enums::ChatParticipants::Participants(p) = &c.participants {
                     d.members = Some(p.participants.len() as i32);
@@ -554,6 +557,7 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
                 d.slowmode = Some(c.slowmode_seconds.unwrap_or(0));
                 d.ttl = c.ttl_period.unwrap_or(0);
                 d.requests = c.requests_pending.unwrap_or(0);
+                d.has_welcome_messages = c.has_welcome_messages;
                 d.reactions = Some(ReactionMode::from_raw(c.available_reactions.as_ref()));
                 // The server refuses to hide members of small groups (PARTICIPANTS_TOO_FEW).
                 d.members_hidden = (c.participants_hidden || c.participants_count.unwrap_or(0) >= HIDDEN_MEMBERS_MIN).then_some(c.participants_hidden);

@@ -271,7 +271,7 @@ pub(super) fn preview(p: &Painter, at: egui::Pos2, text: &str, spans: &[Span], s
 }
 
 /// Draws one custom emoji in a square (emoji statuses); a missing picture is asked for.
-pub(super) fn paint_id(p: &Painter, id: i64, rect: Rect) {
+pub(crate) fn paint_id(p: &Painter, id: i64, rect: Rect) {
     paint_tinted(p, id, rect, Color32::WHITE);
 }
 

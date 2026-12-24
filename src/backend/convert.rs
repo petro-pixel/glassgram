@@ -155,18 +155,22 @@ pub(super) fn markup_buttons(markup: Option<tl::enums::ReplyMarkup>, bot: i64) -
             .map(|tl::enums::KeyboardInlineButtonRow::Row(row)| {
                 row.buttons
                     .into_iter()
-                    .map(|I::Button(b)| Button {
-                        style: button_style(&b.style),
-                        text: b.text,
-                        action: match b.r#type {
-                            T::Callback(c) => ButtonAction::Callback(c.data),
-                            T::Url(u) => ButtonAction::Url(u.url),
-                            T::UrlAuth(u) => ButtonAction::UrlAuth { url: u.url, button_id: u.button_id },
-                            T::WebView(u) => ButtonAction::WebApp { url: u.url, simple: false, bot },
-                            T::Copy(c) => ButtonAction::Copy(c.copy_text),
-                            T::Game => ButtonAction::Game,
-                            _ => ButtonAction::Other,
-                        },
+                    .map(|I::Button(b)| {
+                        let (style, icon) = button_style(&b.style);
+                        Button {
+                            style,
+                            icon,
+                            text: b.text,
+                            action: match b.r#type {
+                                T::Callback(c) => ButtonAction::Callback(c.data),
+                                T::Url(u) => ButtonAction::Url(u.url),
+                                T::UrlAuth(u) => ButtonAction::UrlAuth { url: u.url, button_id: u.button_id },
+                                T::WebView(u) => ButtonAction::WebApp { url: u.url, simple: false, bot },
+                                T::Copy(c) => ButtonAction::Copy(c.copy_text),
+                                T::Game => ButtonAction::Game,
+                                _ => ButtonAction::Other,
+                            },
+                        }
                     })
                     .collect()
             })
@@ -177,14 +181,18 @@ pub(super) fn markup_buttons(markup: Option<tl::enums::ReplyMarkup>, bot: i64) -
             .map(|tl::enums::KeyboardButtonRow::Row(row)| {
                 row.buttons
                     .into_iter()
-                    .map(|K::Button(b)| Button {
-                        style: button_style(&b.style),
-                        action: match b.r#type {
-                            tl::enums::ButtonType::Default => ButtonAction::Text,
-                            tl::enums::ButtonType::SimpleWebView(w) => ButtonAction::WebApp { url: w.url, simple: true, bot },
-                            _ => ButtonAction::Other,
-                        },
-                        text: b.text,
+                    .map(|K::Button(b)| {
+                        let (style, icon) = button_style(&b.style);
+                        Button {
+                            style,
+                            icon,
+                            action: match b.r#type {
+                                tl::enums::ButtonType::Default => ButtonAction::Text,
+                                tl::enums::ButtonType::SimpleWebView(w) => ButtonAction::WebApp { url: w.url, simple: true, bot },
+                                _ => ButtonAction::Other,
+                            },
+                            text: b.text,
+                        }
                     })
                     .collect()
             })
@@ -193,13 +201,22 @@ pub(super) fn markup_buttons(markup: Option<tl::enums::ReplyMarkup>, bot: i64) -
     }
 }
 
-/// The colour a bot gave its button; the custom emoji icon is not drawn yet.
-fn button_style(s: &Option<tl::enums::KeyboardButtonStyle>) -> ButtonStyle {
+/// The colour and optional custom emoji icon a bot gave its button.
+fn button_style(s: &Option<tl::enums::KeyboardButtonStyle>) -> (ButtonStyle, Option<i64>) {
     match s {
-        Some(tl::enums::KeyboardButtonStyle::Style(s)) if s.bg_danger => ButtonStyle::Danger,
-        Some(tl::enums::KeyboardButtonStyle::Style(s)) if s.bg_success => ButtonStyle::Success,
-        Some(tl::enums::KeyboardButtonStyle::Style(s)) if s.bg_primary => ButtonStyle::Primary,
-        _ => ButtonStyle::Plain,
+        Some(tl::enums::KeyboardButtonStyle::Style(s)) => {
+            let style = if s.bg_danger {
+                ButtonStyle::Danger
+            } else if s.bg_success {
+                ButtonStyle::Success
+            } else if s.bg_primary {
+                ButtonStyle::Primary
+            } else {
+                ButtonStyle::Plain
+            };
+            (style, s.icon.filter(|&id| id != 0))
+        }
+        None => (ButtonStyle::Plain, None),
     }
 }
 

@@ -1309,6 +1309,7 @@ impl App {
             Ev::GiftCodeApplied { slug, result } => self.on_gift_code_applied(slug, result),
             Ev::GameScores { peer, id, result } => self.on_game_scores(peer, id, result),
             Ev::Ephemeral(m) => self.on_ephemeral(m),
+            Ev::WelcomeMessages { peer, msgs } => self.on_welcome_messages(peer, msgs),
             Ev::Communities(list) => self.on_communities(list),
             Ev::CommunityChats { id, about, chats } => self.on_community_chats(id, about, chats),
             Ev::CommunityDialogs(d) => self.on_community_dialogs(d),

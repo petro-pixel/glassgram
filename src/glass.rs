@@ -690,16 +690,60 @@ pub fn accent_glass(rect: Rect, enabled: bool, hover: f32) -> Glass {
 
 /// A glass capsule button in a colour of its own (a bot's red or green button), light text on it.
 pub fn tone_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: &str, tint: Color32) -> Response {
+    tone_button_icon(ui, rect, id, label, tint, None)
+}
+
+/// Like `tone_button`, with an optional custom emoji icon left of the label.
+pub fn tone_button_icon(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: &str, tint: Color32, icon: Option<i64>) -> Response {
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let hover = ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered());
     let rect = rect.expand(hover * 1.5).shrink(if resp.is_pointer_button_down_on() { 2.0 } else { 0.0 });
     let base = if is_light() { 215.0 } else { 165.0 };
     glass(ui.painter(), rect, Glass::tinted(rect.height() / 2.0, tint, (base + hover * 40.0).min(255.0) as u8).with_shadow().frosted(1.0));
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, FontId::proportional(15.0), ON_DARK);
+    paint_button_label(ui.painter(), rect, label, ON_DARK, icon);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp
+}
+
+/// Glass button with text and an optional custom emoji icon (`keyboardButtonStyle.icon`).
+pub fn styled_button(ui: &mut Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, label: &str, accent: bool, enabled: bool, icon: Option<i64>) -> Response {
+    match icon {
+        None => button_with(ui, rect, id, Label::Text(label), accent, enabled),
+        Some(emoji) => {
+            let resp = button_with(ui, rect, id, Label::Text(""), accent, enabled);
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+            let color = match (enabled, accent) {
+                (true, true) => ON_DARK,
+                (true, false) => ink(),
+                (false, _) => ink_dim(),
+            };
+            let press = resp.is_pointer_button_down_on() && enabled;
+            let hover = ui.ctx().animate_bool(resp.id.with("hover"), resp.hovered() && enabled);
+            let drawn = rect.expand(hover * 1.5).shrink(if press { 2.0 } else { 0.0 });
+            paint_button_label(ui.painter(), drawn, label, color, Some(emoji));
+            resp
+        }
+    }
+}
+
+/// Draws button text (with an optional 16×16 custom emoji icon) centred inside `rect`.
+fn paint_button_label(p: &Painter, rect: Rect, label: &str, color: Color32, icon: Option<i64>) {
+    let Some(id) = icon else {
+        p.text(rect.center(), egui::Align2::CENTER_CENTER, label, FontId::proportional(15.0), color);
+        return;
+    };
+    let max_text = (rect.width() - 36.0).max(16.0);
+    let mut job = egui::text::LayoutJob::single_section(label.to_owned(), egui::TextFormat::simple(FontId::proportional(15.0), color));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(max_text);
+    let g = p.layout_job(job);
+    let (icon_s, gap) = (16.0, 6.0);
+    let total = icon_s + gap + g.size().x;
+    let x = rect.center().x - total / 2.0;
+    crate::app::custom_emoji::paint_id(p, id, Rect::from_center_size(pos2(x + icon_s / 2.0, rect.center().y), Vec2::splat(icon_s)));
+    p.galley(pos2(x + icon_s + gap, rect.center().y - g.size().y / 2.0), g, color);
 }
 
 /// A round button floating straight over the chat content: Apple's clear glass, which only softens

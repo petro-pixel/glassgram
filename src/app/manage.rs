@@ -567,6 +567,7 @@ fn grantable(me: Powers, mut r: AdminRights) -> AdminRights {
         r.manage_call &= m.manage_call;
         r.anonymous &= m.anonymous;
         r.add_admins &= m.add_admins;
+        r.manage_ranks &= m.manage_ranks;
     }
     r
 }
@@ -662,6 +663,7 @@ fn admin_switches(ui: &mut Ui, r: &mut AdminRights, me: Powers) {
         }
         item(ui, &mut r.stories, m.stories, l!("Керувати історіями", "Manage stories"));
         item(ui, &mut r.manage_call, m.manage_call, l!("Керувати відеочатами", "Manage video chats"));
+        item(ui, &mut r.manage_ranks, m.manage_ranks, l!("Керувати тегами учасників", "Manage member tags"));
         item(ui, &mut r.anonymous, m.anonymous, l!("Залишатися анонімним", "Remain anonymous"));
     }
     item(ui, &mut r.add_admins, m.add_admins, l!("Призначати адміністраторів", "Add new admins"));

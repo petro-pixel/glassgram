@@ -12,6 +12,8 @@ const CARD_PAD: f32 = 12.0;
 #[derive(Default)]
 pub(super) struct Ephemeral {
     msgs: Vec<EphemeralMsg>,
+    /// Groups whose welcome messages were already requested this session.
+    welcome_loaded: HashSet<PeerId>,
 }
 
 impl App {
@@ -23,8 +25,20 @@ impl App {
         }
     }
 
+    pub(super) fn on_welcome_messages(&mut self, peer: PeerId, msgs: Vec<EphemeralMsg>) {
+        self.ephemeral.msgs.retain(|m| !(m.peer == peer && m.welcome));
+        self.ephemeral.msgs.extend(msgs);
+    }
+
     pub(super) fn on_ephemeral_gone(&mut self, peer: PeerId, ids: Vec<i32>) {
         self.ephemeral.msgs.retain(|m| m.peer != peer || !ids.contains(&m.id));
+    }
+
+    /// Asks for a group's welcome messages once per session.
+    pub(super) fn open_welcome(&mut self, peer: PeerId) {
+        if self.ephemeral.welcome_loaded.insert(peer) {
+            self.send(Cmd::LoadWelcomeMessages(peer));
+        }
     }
 
     /// The cards, stacked up from `bottom`.
@@ -46,11 +60,16 @@ impl App {
             let p = ui.painter();
             let head = pos2(card.left() + CARD_PAD, card.top() + CARD_PAD + 9.0);
             icons::draw(p, Rect::from_center_size(head + vec2(7.0, 0.0), vec2(14.0, 14.0)), Icon::EyeOff, ink_dim());
-            let label = if m.from.is_empty() { l!("Бачите лише ви", "Only you can see this").to_owned() } else { lf!("{} · бачите лише ви", "{} · only you can see this", m.from) };
+            let label = match (m.welcome, m.from.is_empty()) {
+                (true, true) => l!("Привітальне повідомлення · бачите лише ви", "Welcome message · only you can see this").to_owned(),
+                (true, false) => lf!("{} · привітання", "{} · welcome", m.from),
+                (false, true) => l!("Бачите лише ви", "Only you can see this").to_owned(),
+                (false, false) => lf!("{} · бачите лише ви", "{} · only you can see this", m.from),
+            };
             p.galley(head + vec2(20.0, -8.0), elided(ui, &label, 12.5, ink_dim(), inner - 50.0), ink_dim());
             let x = Rect::from_center_size(pos2(card.right() - 22.0, card.top() + 22.0), vec2(28.0, 28.0));
             if glass::icon_button(ui, x, ("ephemeral-close", m.id), Icon::Close, false, true).on_hover_text(l!("Закрити", "Close")).clicked() {
-                close = Some(m.id);
+                close = Some((m.id, m.welcome));
             }
             let text_top = card.top() + CARD_PAD + 24.0;
             ui.painter().galley(pos2(card.left() + CARD_PAD, text_top), body.clone(), ink());
@@ -59,15 +78,25 @@ impl App {
                 let bw = (inner - 4.0 * (row.len() as f32 - 1.0)) / row.len().max(1) as f32;
                 for (j, b) in row.iter().enumerate() {
                     let br = Rect::from_min_size(pos2(card.left() + CARD_PAD + j as f32 * (bw + 4.0), by + 2.0), vec2(bw, 34.0));
-                    if glass::button(ui, br, ("ephemeral-btn", m.id, i, j), &b.text, false, true).clicked() {
+                    let bid = ("ephemeral-btn", m.id, i, j);
+                    let resp = match b.style {
+                        backend::ButtonStyle::Plain => glass::styled_button(ui, br, bid, &b.text, false, true, b.icon),
+                        backend::ButtonStyle::Primary => glass::styled_button(ui, br, bid, &b.text, true, true, b.icon),
+                        backend::ButtonStyle::Danger => glass::tone_button_icon(ui, br, bid, &b.text, glass::DANGER, b.icon),
+                        backend::ButtonStyle::Success => glass::tone_button_icon(ui, br, bid, &b.text, glass::SUCCESS, b.icon),
+                    };
+                    if resp.clicked() {
                         press = Some((m.id, b.action.clone()));
                     }
                 }
                 by += 38.0;
             }
         }
-        if let Some(id) = close {
+        if let Some((id, welcome)) = close {
             self.on_ephemeral_gone(peer, vec![id]);
+            if welcome && !self.ephemeral.msgs.iter().any(|m| m.peer == peer && m.welcome) {
+                self.send(Cmd::DismissWelcomeMessages(peer));
+            }
         }
         match press {
             Some((id, ButtonAction::Callback(data))) => self.send(Cmd::PressEphemeral { peer, id, data }),

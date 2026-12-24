@@ -261,12 +261,16 @@ impl App {
                     c.muted = muted;
                 }
                 let gifts = details.gifts > 0;
+                let welcome = details.has_welcome_messages;
                 if let Some(info) = self.info.as_mut().filter(|i| i.peer == peer) {
                     info.details = Some(details);
                 }
                 // Asked only when the profile has some, so the tab never shows empty.
                 if gifts {
                     self.send(Cmd::LoadGifts(peer));
+                }
+                if welcome {
+                    self.open_welcome(peer);
                 }
             }
             Ev::Gifts { peer, gifts, total } => {

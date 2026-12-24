@@ -568,6 +568,9 @@ pub struct Button {
     /// The colour the bot gave it (`keyboardButtonStyle`).
     #[serde(default)]
     pub style: ButtonStyle,
+    /// Optional custom emoji icon from `keyboardButtonStyle.icon`.
+    #[serde(default)]
+    pub icon: Option<i64>,
 }
 
 /// A bot button's colour: the bot marks the main, the dangerous or the confirming choice.
