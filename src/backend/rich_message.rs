@@ -5,6 +5,12 @@
 use super::instant_view::{self, IvBlock, IvButton, IvPage, IvText, Media as PageMedia};
 use super::*;
 
+/// Converts a raw `RichMessage` directly to plain text (used by the AI rich editor).
+pub(super) fn plain_text_of_raw(r: &tl::types::RichMessage) -> String {
+    let page = tl::types::Page { part: r.part, rtl: r.rtl, v2: true, url: String::new(), blocks: r.blocks.clone(), photos: r.photos.clone(), documents: r.documents.clone(), views: None };
+    plain_text(&instant_view::convert(&page))
+}
+
 /// The layout carried by the message itself, when it has one.
 pub(super) fn layout(m: &tl::enums::Message) -> Option<IvPage> {
     let tl::enums::Message::Message(x) = m else { return None };

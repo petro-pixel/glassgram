@@ -297,8 +297,13 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::Summarize { peer, id, to_lang, tone } => aitext::summarize(app, peer, id, to_lang, tone),
         // Thumbs under a transcription: nothing to answer.
         Cmd::RateTranscript { .. } => {}
-        Cmd::AiCompose { draft, mode } => aicompose::compose(app, draft, mode),
+        Cmd::AiCompose { draft, mode, rich } => aicompose::compose(app, draft, mode, rich),
         Cmd::LoadAiTones => aicompose::tones(app),
+        Cmd::AiCreateTone { title, prompt, emoji_id } => aicompose::create_tone(app, title, prompt, emoji_id),
+        Cmd::AiUpdateTone { key, title, prompt } => aicompose::update_tone(app, key, title, prompt),
+        Cmd::AiDeleteTone(key) => app.push_event(Ev::AiToneRemoved(key)),
+        Cmd::AiSaveTone { key, unsave } if unsave => app.push_event(Ev::AiToneRemoved(key)),
+        Cmd::AiSaveTone { .. } => {}
         Cmd::GiveawayInfo { peer, id } => giveaways::info(app, peer, id),
         Cmd::GameScores { peer, id } => games::scores(app, peer, id),
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),

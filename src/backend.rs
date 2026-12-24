@@ -160,7 +160,7 @@ mod aitext;
 mod dictation;
 pub use aitext::Transcript;
 mod aicompose;
-pub use aicompose::{AiMode, AiTone, AiToneKey};
+pub use aicompose::{AiComposeOut, AiDiffKind, AiDiffPart, AiMode, AiTone, AiToneKey};
 mod factcheck;
 pub use factcheck::{FACT_CHECK_BATCH, FactCheck};
 mod widgets;
@@ -656,9 +656,17 @@ pub enum Cmd {
     /// The AI summary of a long post, optionally in another language (code) or a built-in tone.
     Summarize { peer: PeerId, id: i32, to_lang: Option<String>, tone: Option<String> },
     /// Rewrite a draft (markup) with AI; answered with `Ev::AiComposed`.
-    AiCompose { draft: String, mode: AiMode },
+    AiCompose { draft: String, mode: AiMode, rich: bool },
     /// The tones the AI editor offers; answered with `Ev::AiTones`.
     LoadAiTones,
+    /// Create a custom AI tone (`aicompose.createTone`).
+    AiCreateTone { title: String, prompt: String, emoji_id: i64 },
+    /// Edit one of our custom AI tones (`aicompose.updateTone`).
+    AiUpdateTone { key: AiToneKey, title: String, prompt: String },
+    /// Delete one of our custom AI tones (`aicompose.deleteTone`).
+    AiDeleteTone(AiToneKey),
+    /// Save or unsave someone else's AI tone (`aicompose.saveTone`).
+    AiSaveTone { key: AiToneKey, unsave: bool },
     /// Fresh fact checks of shown messages marked `need_check`, at most `FACT_CHECK_BATCH` ids.
     LoadFactChecks { peer: PeerId, ids: Vec<i32> },
     /// Set (or, empty, remove) a member's tag in a group; `Ev::MemberTag` follows.
@@ -1145,9 +1153,11 @@ pub enum Ev {
     DictationLangs { peer: Option<PeerId>, langs: Result<Vec<String>, String> },
     /// A post's AI summary (formatting as spans), or the server's error.
     Summarized { peer: PeerId, id: i32, result: Result<(String, Vec<Span>), String> },
-    /// The AI editor's answer for `draft` (markup), or the server's error.
-    AiComposed { draft: String, mode: AiMode, result: Result<String, String> },
+    /// The AI editor's answer for `draft` (markup + optional diff), or the server's error.
+    AiComposed { draft: String, mode: AiMode, rich: bool, result: Result<AiComposeOut, String> },
     AiTones(Vec<AiTone>),
+    AiToneSaved(AiTone),
+    AiToneRemoved(AiToneKey),
     Communities(Vec<Community>),
     CommunityChats { id: i64, about: String, chats: Vec<ChatInfo> },
     /// Community rows of the chat list and which chats they link.
@@ -1612,7 +1622,7 @@ impl Worker {
             Cmd::Translate { peer, id, to } => self.translate(peer, id, to),
             cmd @ (Cmd::Transcribe { .. } | Cmd::RateTranscript { .. } | Cmd::Summarize { .. }) => self.aitext_cmd(cmd).await,
             cmd @ (Cmd::Dictate(_) | Cmd::LoadDictationLangs(_)) => self.dictation_cmd(cmd).await,
-            cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones) => self.aicompose_cmd(cmd).await,
+            cmd @ (Cmd::AiCompose { .. } | Cmd::LoadAiTones | Cmd::AiCreateTone { .. } | Cmd::AiUpdateTone { .. } | Cmd::AiDeleteTone(_) | Cmd::AiSaveTone { .. }) => self.aicompose_cmd(cmd).await,
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ (Cmd::GiftCodeCheck(_) | Cmd::GiftCodeApply(_)) => self.giftcodes_cmd(cmd).await,
             cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,

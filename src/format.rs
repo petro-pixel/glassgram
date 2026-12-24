@@ -47,7 +47,7 @@ pub const ITALIC: &str = "italic";
 pub const BOLD_ITALIC: &str = "bold-italic";
 
 /// Converts Telegram UTF-16 offsets to byte offsets.
-fn utf16_to_byte(text: &str, units: usize) -> usize {
+pub fn utf16_to_byte(text: &str, units: usize) -> usize {
     let mut n = 0;
     for (i, c) in text.char_indices() {
         if n >= units {

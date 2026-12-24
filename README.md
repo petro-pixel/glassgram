@@ -5,7 +5,7 @@
 A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 
 <!-- progress -->
-**Roadmap progress: 83%** `█████████████████░░░` — 140 done, 32 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
+**Roadmap progress: 83%** `█████████████████░░░` — 141 done, 31 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
