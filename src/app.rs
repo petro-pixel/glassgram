@@ -118,7 +118,7 @@ mod wallpapers;
 mod searchtabs;
 mod autodl;
 mod spoiler;
-mod custom_emoji;
+pub(crate) mod custom_emoji;
 mod effects;
 mod viewonce;
 mod namecolor;

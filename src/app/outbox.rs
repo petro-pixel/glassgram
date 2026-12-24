@@ -53,11 +53,6 @@ impl App {
 
     /// Queue files, a voice or a round video message. They are copied into the queue's folder
     /// first (`moved`: a recording's temp file is moved), so they survive a restart.
-    pub(super) fn enqueue_media(&mut self, peer: PeerId, caption: String, reply: Option<ReplyTo>, media: QueuedMedia, moved: bool) {
-        self.enqueue_media_fx(peer, caption, reply, media, moved, None);
-    }
-
-    /// The same, sent with a message effect.
     pub(super) fn enqueue_media_fx(&mut self, peer: PeerId, caption: String, reply: Option<ReplyTo>, media: QueuedMedia, moved: bool, effect: Option<i64>) {
         let key = self.next_key();
         let dir = outbox_dir(&crate::accounts::session_path(self.accounts.active), key);

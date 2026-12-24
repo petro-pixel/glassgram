@@ -214,13 +214,13 @@ fn emoji_spans(spans: &[Span], revealed: bool) -> impl Iterator<Item = (&Span, i
     })
 }
 
-/// Lays out text whose custom emoji already have pictures: their fallback text turns invisible
-/// but keeps its width, so nothing moves when the picture lands.
-pub(super) fn galley(p: &Painter, mut job: LayoutJob, spans: &[Span], revealed: bool) -> Arc<Galley> {
-    let Some(shelf) = CustomEmoji::of(p.ctx()) else { return p.layout_job(job) };
+/// Hides the fallback glyphs of custom emoji that already have pictures, keeping their width so
+/// nothing shifts when the picture lands or while editing.
+pub(crate) fn hide_in_job(ctx: &egui::Context, job: &mut LayoutJob, spans: &[Span], revealed: bool) {
+    let Some(shelf) = CustomEmoji::of(ctx) else { return };
     let hide: Vec<(usize, usize)> = emoji_spans(spans, revealed).filter(|(_, id)| shelf.texture(*id).is_some()).map(|(s, _)| (s.start, s.end)).collect();
     if hide.is_empty() {
-        return p.layout_job(job);
+        return;
     }
     // `LayoutJob::append` merges neighbours of the same format, so the emoji usually share a
     // section with the text around them: cut the sections at the emoji edges.
@@ -244,7 +244,18 @@ pub(super) fn galley(p: &Painter, mut job: LayoutJob, spans: &[Span], revealed: 
         }
     }
     job.sections = out;
+}
+
+/// Lays out text whose custom emoji already have pictures: their fallback text turns invisible
+/// but keeps its width, so nothing moves when the picture lands.
+pub(super) fn galley(p: &Painter, mut job: LayoutJob, spans: &[Span], revealed: bool) -> Arc<Galley> {
+    hide_in_job(p.ctx(), &mut job, spans, revealed);
     p.layout_job(job)
+}
+
+/// Draws custom emoji pictures over an editable field's galley.
+pub(crate) fn paint_in_field(p: &Painter, galley: &Galley, origin: egui::Pos2, text: &str, spans: &[Span]) {
+    paint(p, galley, origin, text, spans, true);
 }
 
 /// A one-line chat list preview with its custom emoji, cut with "…" at `width`.

@@ -341,10 +341,11 @@ fn scan_markup(input: &str, base: usize, spans: &mut Vec<Span>, marks: &mut Vec<
     let mut i = 0;
     'outer: while i < input.len() {
         let rest = &input[i..];
-        if let Some((fallback, _, len)) = custom_emoji_markup(rest) {
-            // Only the frame around the emoji fades.
+        if let Some((fallback, id, len)) = custom_emoji_markup(rest) {
+            // Only the frame around the emoji fades; the fallback keeps its slot for the picture.
             let at = base + i;
             marks.push((at, at + 2));
+            spans.push(Span { start: at + 2, end: at + 2 + fallback.len(), style: Style::CustomEmoji, target: Some(id.to_string()) });
             marks.push((at + 2 + fallback.len(), at + len));
             i += len;
             continue;
@@ -499,6 +500,11 @@ mod tests {
         assert_eq!(marks, vec![(2, 4), (6, 8), (9, 11), (11, 13), (14, 15), (16, 23), (24, 25), (27, 28)]);
         // Unclosed markers stay plain text, as when sending.
         assert_eq!(markup_ranges("**a ~~"), (vec![], vec![]));
+        // Custom emoji markup exposes its span so the field can draw the picture over the fallback.
+        let (spans, marks) = markup_ranges("hi ![😀](tg://emoji?id=42)");
+        assert_eq!(spans.len(), 1);
+        assert_eq!((spans[0].start, spans[0].end, spans[0].style, spans[0].emoji_id()), (5, 9, Style::CustomEmoji, Some(42)));
+        assert_eq!(marks, vec![(3, 5), (9, 28)]);
     }
 
     fn styles(input: &str) -> (String, Vec<(i32, i32, &'static str)>) {

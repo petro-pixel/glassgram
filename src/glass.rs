@@ -878,7 +878,11 @@ fn area(ui: &mut Ui, rect: Rect, text: &mut String, hint: &str, send: egui::Modi
     let submitted = has_focus && ui.input_mut(|i| i.consume_key(send, egui::Key::Enter));
     let inner = rect.shrink2(vec2(20.0, 13.0));
     let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
-        let job = crate::format::markup_layout(buf.as_str(), AREA_FONT, ink(), rgba(ink_dim(), 120), link(false), wrap);
+        let mut job = crate::format::markup_layout(buf.as_str(), AREA_FONT, ink(), rgba(ink_dim(), 120), link(false), wrap);
+        if buf.as_str().contains("tg://emoji?id=") {
+            let (spans, _) = crate::format::markup_ranges(buf.as_str());
+            crate::app::custom_emoji::hide_in_job(ui.ctx(), &mut job, &spans, true);
+        }
         ui.fonts_mut(|f| f.layout_job(job))
     };
     let mut edit = TextEdit::multiline(text)
@@ -910,6 +914,10 @@ fn area(ui: &mut Ui, rect: Rect, text: &mut String, hint: &str, send: egui::Modi
             a.union(b).translate(resp.galley_pos.to_vec2())
         });
         ui.data_mut(|d| d.insert_temp(edit_id.with("selection"), sel));
+    }
+    if rich && text.contains("tg://emoji?id=") {
+        let (spans, _) = crate::format::markup_ranges(text);
+        crate::app::custom_emoji::paint_in_field(&ui.painter().with_clip_rect(clip), &resp.galley, resp.galley_pos, text, &spans);
     }
     if let Some(marks) = misspelled.filter(|m| !m.is_empty()) {
         // The galley is this frame's text; ranges found before an edit may run past its end.
