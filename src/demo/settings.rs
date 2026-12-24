@@ -68,7 +68,28 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             let state = NotifyState { inherit: true, ..app.demo_notify_default(NotifyScope::of(kind)) };
             app.push_event(Ev::Notify { peer, state });
         }
-        Cmd::SetProxy(_) => {}
+        Cmd::SetProxy(link) => {
+            if link.is_empty() {
+                app.push_event(Ev::PromoChat(None));
+            } else {
+                handle(app, Cmd::LoadPromo);
+            }
+        }
+        Cmd::LoadPromo => {
+            let chat = ChatInfo {
+                id: PeerId::channel_unchecked(777),
+                kind: ChatKind::Channel,
+                contact: false,
+                joined: false,
+                can_post: false,
+                ..person(777, "Proxy News", l!("Канал спонсора проксі (демо)", "Proxy sponsor channel (demo)"), Presence::None)
+            };
+            app.push_event(Ev::PromoChat(Some(crate::backend::PromoChat {
+                chat,
+                psa_message: l!("Канал спонсора поточного проксі", "Channel sponsored by your current proxy").into(),
+                expires: 0,
+            })));
+        }
         // Made-up pings; a proxy on port 1 never answers.
         Cmd::CheckProxy(link) => {
             let result = if link.contains("port=1&") || link.ends_with(":1") { Err("timed out".to_owned()) } else { Ok(40 + (link.len() as u32 * 7) % 160) };

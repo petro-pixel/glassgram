@@ -682,6 +682,7 @@ impl App {
         let mut dropped = None;
         let mut drag = self.drag.pins.take();
         let mut birthday = None;
+        let mut promo = None;
         let mut story = None;
         let mut community = None;
         let (dx, fade) = self.folder_slide(ui);
@@ -697,6 +698,7 @@ impl App {
                 if query.is_empty() && self.folder.is_none() {
                     story = self.story_strip(ui);
                     birthday = self.birthday_banner(ui);
+                    promo = self.promo_banner(ui);
                 }
                 let rows_out = self.chat_blocks(ui, &rows, pinned, &query, &mut drag, &mut community);
                 clicked = rows_out.clicked;
@@ -742,6 +744,13 @@ impl App {
         }
         if let Some(a) = birthday {
             self.birthday_action(a);
+        }
+        if let Some(chat) = promo {
+            let id = chat.id;
+            if !self.chats.iter().any(|c| c.id == id) {
+                self.chats.push(chat);
+            }
+            self.open_chat(id);
         }
         match story {
             Some(super::stories::StripPick::Open(peer)) => self.open_stories(peer),

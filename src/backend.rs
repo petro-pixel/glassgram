@@ -83,6 +83,7 @@ mod notify;
 mod sounds;
 mod stream;
 pub mod proxy;
+pub use proxy::PromoChat;
 pub use sounds::{RINGTONE_EXTS, ReactFrom, ReactionNotify, Ringtone, Sound};
 mod translate;
 pub use translate::{TRANSLATE_BATCH, TRANSLATE_CHARS};
@@ -695,6 +696,8 @@ pub enum Cmd {
     SetProxy(String),
     /// Whether a proxy reaches Telegram, and its ping.
     CheckProxy(String),
+    /// Fetches the proxy-sponsored channel (`help.getPromoData`).
+    LoadPromo,
     /// The account's saved ringtones, then their files into the cache.
     LoadRingtones,
     /// Upload an audio file as a new ringtone (`account.uploadRingtone`).
@@ -1190,6 +1193,8 @@ pub enum Ev {
     Ringtones(Vec<Ringtone>),
     /// A proxy's check: its ping in milliseconds, or why it doesn't work.
     ProxyChecked { link: String, result: Result<u32, String> },
+    /// Proxy-sponsored channel from `help.getPromoData`.
+    PromoChat(Option<PromoChat>),
     /// A ringtone's file is in the cache.
     RingtoneFile { id: i64, path: PathBuf },
     RingtoneUploadFailed,
@@ -1637,7 +1642,7 @@ impl Worker {
             cmd @ (Cmd::LoadUrlAuthDomains | Cmd::RequestUrlAuth { .. } | Cmd::AcceptUrlAuth { .. } | Cmd::DeclineUrlAuth { .. }) => self.url_auth_cmd(cmd).await,
             cmd @ (Cmd::AddContact { .. } | Cmd::DeleteContact(_) | Cmd::Block { .. } | Cmd::LoadBlocked) => self.contacts_cmd(cmd).await,
             cmd @ (Cmd::SetNotifyDefault { .. } | Cmd::LoadNotifyExceptions(_) | Cmd::ResetNotify(_)) => self.notify_cmd(cmd).await,
-            cmd @ (Cmd::SetProxy(_) | Cmd::CheckProxy(_)) => self.proxy_cmd(cmd).await,
+            cmd @ (Cmd::SetProxy(_) | Cmd::CheckProxy(_) | Cmd::LoadPromo) => self.proxy_cmd(cmd).await,
             cmd @ (Cmd::LoadRingtones | Cmd::UploadRingtone(_) | Cmd::DeleteRingtone(_) | Cmd::LoadReactionNotify | Cmd::SetReactionNotify(_)) => self.sounds_cmd(cmd).await,
             cmd @ (Cmd::LoadSponsored(_) | Cmd::ViewSponsored(_) | Cmd::ClickSponsored(_) | Cmd::ReportSponsored { .. } | Cmd::SetAdsEnabled(_)) => self.sponsored_cmd(cmd).await,
             Cmd::WebPreview(text) => self.web_preview(text),
@@ -1967,6 +1972,9 @@ impl Worker {
             for p in &peers {
                 loader.avatar(p);
             }
+        }
+        if !crate::settings::Settings::load().proxy.is_empty() {
+            self.load_promo().await;
         }
         Ok(())
     }

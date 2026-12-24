@@ -5,7 +5,7 @@
 A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 
 <!-- progress -->
-**Roadmap progress: 82%** `████████████████░░░░` — 137 done, 35 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
+**Roadmap progress: 82%** `████████████████░░░░` — 138 done, 34 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
@@ -202,7 +202,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/calendar.rs` | "Jump to date" calendar over the chat (the request is `Cmd::JumpToDate` in `src/backend/chatview.rs`) |
 | `src/app/notify.rs`, `src/backend/notify.rs` | Notifications for chats: private / groups / channels defaults, exceptions, resolving a chat's mute state from its category |
 | `src/app/alerts.rs` | Message notifications: "Reply" and "Mark as read" buttons, a click opens the chat, one notification per chat with a counter (Linux) |
-| `src/app/proxy.rs`, `src/backend/proxy.rs` | Proxies: the saved list with pings, switching without a restart, `t.me/proxy` links; a local SOCKS5 bridge for grammers that forwards straight, via SOCKS5 or in MTProxy's obfuscated transport |
+| `src/app/proxy.rs`, `src/backend/proxy.rs` | Proxies: the saved list with pings, switching without a restart, `t.me/proxy` links, proxy-sponsored channel (`help.getPromoData`); a local SOCKS5 bridge for grammers that forwards straight, via SOCKS5 or in MTProxy's obfuscated / fake-TLS (`ee`) transport |
 | `src/app/sounds.rs`, `src/backend/sounds.rs` | Notification sounds: the built-in chime, saved ringtones (list, add, delete, cached files), a chat's own sound, reaction notification settings |
 | `src/app/sponsored.rs`, `src/backend/sponsored.rs` | Sponsored messages in channel history (after the newest post and between posts, media ads): "Ad" bubble, view and click reports, "About this ad", reporting, hiding for Premium |
 | `src/app/suggest.rs`, `src/backend/suggest.rs` | Link previews (in bubbles and above the composer), @mention and bot command suggestions, "Start" for bots |

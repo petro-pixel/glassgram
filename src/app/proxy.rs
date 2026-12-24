@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::backend::proxy::Proxy;
+use crate::backend::PromoChat;
 
 #[derive(Default)]
 pub(super) struct Proxies {
@@ -11,6 +12,8 @@ pub(super) struct Proxies {
     add: String,
     /// Each proxy's last check: `None` while it runs.
     status: HashMap<String, Option<Result<u32, String>>>,
+    /// Proxy-sponsored channel returned by `help.getPromoData`.
+    promo: Option<PromoChat>,
 }
 
 impl App {
@@ -102,6 +105,39 @@ impl App {
         if self.settings.proxies.contains(&link) {
             self.proxies.status.insert(link, Some(result));
         }
+    }
+
+    pub(super) fn on_promo_chat(&mut self, promo: Option<PromoChat>) {
+        self.proxies.promo = promo;
+    }
+
+    /// Proxy-sponsored channel pinned above the main chat list, when the active proxy provides one.
+    pub(super) fn promo_banner(&self, ui: &mut Ui) -> Option<ChatInfo> {
+        let now = jiff::Timestamp::now().as_second();
+        let promo = self.proxies.promo.as_ref().filter(|p| p.expires == 0 || p.expires > now)?;
+        let (chat, msg) = (promo.chat.clone(), promo.psa_message.clone());
+        let w = ui.available_width();
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 58.0), Sense::click());
+        let hover = ui.ctx().animate_bool(resp.id, resp.hovered());
+        let p = ui.painter();
+        p.rect_filled(rect, 16.0, glass::veil((if hover > 0.0 { 26.0 } else { 14.0 } + hover * 10.0) as u8));
+        let tex = self.textures.get(&ImgKey::Avatar(chat.id));
+        glass::avatar(p, pos2(rect.left() + 30.0, rect.center().y), 20.0, &chat.title, chat.id.bot_api_dialog_id_unchecked(), None, tex);
+        let badge = l!("Спонсор проксі", "Proxy sponsor");
+        let bg = p.layout_no_wrap(badge.to_owned(), FontId::proportional(11.0), ACCENT);
+        let bx = rect.right() - bg.size().x - 16.0;
+        let chip = Rect::from_min_size(pos2(bx - 6.0, rect.top() + 8.0), bg.size() + vec2(12.0, 4.0));
+        p.rect_filled(chip, 8.0, rgba(ACCENT, 28));
+        p.galley(pos2(bx, rect.top() + 10.0), bg, ACCENT);
+        let text_x = rect.left() + 60.0;
+        p.galley(pos2(text_x, rect.top() + 10.0), elided(ui, &chat.title, 14.0, ink(), (chip.left() - text_x - 8.0).max(20.0)), ink());
+        let sub = if msg.is_empty() { chat.last_text.as_str() } else { msg.as_str() };
+        p.galley(pos2(text_x, rect.top() + 31.0), elided(ui, sub, 12.5, ink_dim(), (rect.right() - text_x - 12.0).max(20.0)), ink_dim());
+        let resp = if msg.is_empty() { resp } else { resp.on_hover_text(&msg) };
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        resp.clicked().then_some(chat)
     }
 
     /// Settings closed: the next visit checks the list again.

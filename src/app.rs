@@ -1329,6 +1329,7 @@ impl App {
             ev @ (Ev::ContactSaved(_) | Ev::ContactRemoved(_) | Ev::Blocked { .. } | Ev::BlockedList(_)) => self.contacts_event(ev),
             ev @ (Ev::NotifyDefault { .. } | Ev::NotifyExceptions { .. }) => self.notify_prefs_event(ev),
             Ev::ProxyChecked { link, result } => self.on_proxy_checked(link, result),
+            Ev::PromoChat(promo) => self.on_promo_chat(promo),
             ev @ (Ev::ChatSounds(_) | Ev::Ringtones(_) | Ev::RingtoneFile { .. } | Ev::RingtoneUploadFailed | Ev::RingtonesChanged | Ev::ReactionNotify(_)) => self.sounds_event(ev),
             ev @ (Ev::ChatDetails { .. } | Ev::AvatarVideo { .. } | Ev::SimilarChannels { .. } | Ev::Gifts { .. } | Ev::Members { .. } | Ev::Invite { .. } | Ev::Shared { .. } | Ev::Notify { .. } | Ev::ChatRemoved(_) | Ev::HistoryCleared(_)) => {
                 self.info_event(ev)
