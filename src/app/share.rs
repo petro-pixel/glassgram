@@ -12,7 +12,7 @@ pub(super) struct Share {
 }
 
 /// "50.45, 30.52" or "50.45 30.52" → latitude and longitude, when they are on the globe.
-fn coordinates(text: &str) -> Option<(f64, f64)> {
+pub(super) fn coordinates(text: &str) -> Option<(f64, f64)> {
     let mut parts = text.split(|c: char| c == ',' || c == ';' || c.is_whitespace()).filter(|s| !s.is_empty());
     let (lat, lon): (f64, f64) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
     (parts.next().is_none() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))

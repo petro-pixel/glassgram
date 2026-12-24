@@ -715,7 +715,7 @@ fn extras(id: i64, peer: PeerId, msgs: &mut Vec<Msg>) {
                 m.reactions = vec![Reaction { emoji: "❤".into(), count: 1, mine: false }];
             }
             let opt = |t: &str, v: i32, o: u8| PollOption { text: t.into(), option: vec![o], voters: v, ..PollOption::default() };
-            let pic = |id: i64| Some(crate::backend::PollPic { id, video: false });
+            let pic = |id: i64| Some(crate::backend::PollPic { id, video: false, geo: None });
             msgs.push(Msg {
                 id: 50,
                 poll: Some(PollInfo {

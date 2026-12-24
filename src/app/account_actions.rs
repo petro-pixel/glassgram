@@ -76,6 +76,10 @@ fn full_field(ui: &mut Ui, text: &mut String, hint: &str, secret: bool) -> egui:
 }
 
 impl App {
+    pub(super) fn country_codes(&self) -> &[CountryCode] {
+        &self.account_actions.codes
+    }
+
     pub(super) fn open_change_phone(&mut self) {
         self.account_actions.close();
         self.account_actions.go(Stage::Warning);

@@ -16,6 +16,14 @@ use crate::i18n::{l, lf};
 /// Voters fetched per page of "View results".
 const VOTES_PAGE: i32 = 50;
 
+/// Media attached to a new poll or to one of its answers.
+#[derive(Debug, Clone)]
+pub enum PollMedia {
+    Photo(std::path::PathBuf),
+    Video(std::path::PathBuf),
+    Geo { lat: f64, lon: f64 },
+}
+
 /// A poll from the "New poll" box.
 #[derive(Debug, Clone, Default)]
 pub struct NewPoll {
@@ -38,9 +46,11 @@ pub struct NewPoll {
     pub hide_results: bool,
     /// Only channel subscribers may vote.
     pub subscribers_only: bool,
-    /// A picture above the question, and one per answer (parallel to `options`), as files.
-    pub media: Option<std::path::PathBuf>,
-    pub option_media: Vec<Option<std::path::PathBuf>>,
+    /// Limit voting to users from these countries (ISO 3166-1 alpha-2).
+    pub countries: Vec<String>,
+    /// Media above the question, and one per answer (parallel to `options`).
+    pub media: Option<PollMedia>,
+    pub option_media: Vec<Option<PollMedia>>,
 }
 
 /// One vote in "View results".
@@ -88,15 +98,75 @@ fn voters(list: tl::enums::messages::VotesList) -> (Vec<PollVoter>, Option<Strin
     (votes, list.next_offset)
 }
 
-/// The picture of a poll's or an answer's media: a photo, or the cover of a clip.
+/// The picture or location of a poll's or an answer's media: a photo, a clip's cover, or coordinates.
 pub(super) fn picture(m: &tl::enums::MessageMedia) -> Option<PollPic> {
     match m {
         tl::enums::MessageMedia::Photo(p) => match p.photo.as_ref()? {
-            tl::enums::Photo::Photo(photo) => Some(PollPic { id: photo.id, video: false }),
+            tl::enums::Photo::Photo(photo) => Some(PollPic { id: photo.id, video: false, geo: None }),
             _ => None,
         },
         tl::enums::MessageMedia::Document(d) => match d.document.as_ref()? {
-            tl::enums::Document::Document(doc) if doc.thumbs.as_ref().is_some_and(|t| !t.is_empty()) => Some(PollPic { id: doc.id, video: true }),
+            tl::enums::Document::Document(doc) if doc.thumbs.as_ref().is_some_and(|t| !t.is_empty()) => Some(PollPic { id: doc.id, video: true, geo: None }),
+            _ => None,
+        },
+        tl::enums::MessageMedia::Geo(g) => match &g.geo {
+            tl::enums::GeoPoint::Point(pt) => Some(PollPic { id: 0, video: false, geo: Some((pt.lat, pt.long)) }),
+            _ => None,
+        },
+        tl::enums::MessageMedia::Venue(v) => match &v.geo {
+            tl::enums::GeoPoint::Point(pt) => Some(PollPic { id: 0, video: false, geo: Some((pt.lat, pt.long)) }),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Converts an existing poll's `MessageMedia` back into `InputMedia` so stopping a poll keeps it.
+pub(super) fn media_to_input(m: &tl::enums::MessageMedia) -> Option<tl::enums::InputMedia> {
+    match m {
+        tl::enums::MessageMedia::Photo(p) => match p.photo.as_ref()? {
+            tl::enums::Photo::Photo(photo) => Some(
+                tl::types::InputMediaPhoto {
+                    spoiler: p.spoiler,
+                    live_photo: p.live_photo,
+                    id: tl::types::InputPhoto { id: photo.id, access_hash: photo.access_hash, file_reference: photo.file_reference.clone() }.into(),
+                    ttl_seconds: p.ttl_seconds,
+                    video: None,
+                }
+                .into(),
+            ),
+            _ => None,
+        },
+        tl::enums::MessageMedia::Document(d) => match d.document.as_ref()? {
+            tl::enums::Document::Document(doc) => Some(
+                tl::types::InputMediaDocument {
+                    spoiler: d.spoiler,
+                    id: tl::types::InputDocument { id: doc.id, access_hash: doc.access_hash, file_reference: doc.file_reference.clone() }.into(),
+                    video_cover: None,
+                    video_timestamp: d.video_timestamp,
+                    ttl_seconds: d.ttl_seconds,
+                    query: None,
+                }
+                .into(),
+            ),
+            _ => None,
+        },
+        tl::enums::MessageMedia::Geo(g) => match &g.geo {
+            tl::enums::GeoPoint::Point(pt) => Some(
+                tl::types::InputMediaGeoPoint {
+                    geo_point: tl::types::InputGeoPoint { lat: pt.lat, long: pt.long, accuracy_radius: pt.accuracy_radius }.into(),
+                }
+                .into(),
+            ),
+            _ => None,
+        },
+        tl::enums::MessageMedia::Venue(v) => match &v.geo {
+            tl::enums::GeoPoint::Point(pt) => Some(
+                tl::types::InputMediaGeoPoint {
+                    geo_point: tl::types::InputGeoPoint { lat: pt.lat, long: pt.long, accuracy_radius: pt.accuracy_radius }.into(),
+                }
+                .into(),
+            ),
             _ => None,
         },
         _ => None,
@@ -153,10 +223,36 @@ impl Loader {
     }
 }
 
-/// A picture from disk as the media of a poll or an answer.
-async fn upload(client: &grammers_client::Client, path: &std::path::Path) -> Result<tl::enums::InputMedia, String> {
-    let up = client.upload_file(path).await.map_err(|e| lf!("Не вдалося надіслати зображення: {e}", "Could not upload the picture: {e}"))?;
-    Ok(super::reply::photo(up, false))
+/// Uploads a photo or video, or wraps coordinates as `InputMedia`, for a poll or an answer.
+async fn upload_media(client: &grammers_client::Client, media: &PollMedia) -> Result<tl::enums::InputMedia, String> {
+    match media {
+        PollMedia::Photo(path) => {
+            let up = client.upload_file(path).await.map_err(|e| lf!("Не вдалося надіслати зображення: {e}", "Could not upload the picture: {e}"))?;
+            Ok(super::reply::photo(up, false))
+        }
+        PollMedia::Video(path) => {
+            let up = client.upload_file(path).await.map_err(|e| lf!("Не вдалося надіслати відео: {e}", "Could not upload the video: {e}"))?;
+            let (duration, w, h) = super::story_post::probe_video(path).unwrap_or((0.0, 0, 0));
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "video.mp4".to_owned());
+            let mime = mime_guess::from_path(path).first().map(|m| m.to_string()).filter(|m| m.starts_with("video/"));
+            let attr = tl::types::DocumentAttributeVideo {
+                round_message: false,
+                supports_streaming: true,
+                nosound: false,
+                duration,
+                w,
+                h,
+                preload_prefix_size: None,
+                video_start_ts: None,
+                video_codec: None,
+            };
+            Ok(super::reply::document(up, &name, mime.as_deref().or(Some("video/mp4")), vec![attr.into()]))
+        }
+        PollMedia::Geo { lat, lon } => Ok(tl::types::InputMediaGeoPoint {
+            geo_point: tl::types::InputGeoPoint { lat: *lat, long: *lon, accuracy_radius: None }.into(),
+        }
+        .into()),
+    }
 }
 
 fn text(s: &str) -> tl::enums::TextWithEntities {
@@ -229,15 +325,15 @@ impl Worker {
         } else {
             (None, None)
         };
-        // Pictures go up first, so a failure sends nothing.
+        // Media goes up first, so a failure sends nothing.
         let attached_media = match &poll.media {
-            Some(path) => Some(upload(&client, path).await?),
+            Some(m) => Some(upload_media(&client, m).await?),
             None => None,
         };
         let mut answers = Vec::new();
         for (i, o) in poll.options.iter().enumerate() {
             let media = match poll.option_media.get(i).and_then(Option::as_ref) {
-                Some(path) => Some(upload(&client, path).await?),
+                Some(m) => Some(upload_media(&client, m).await?),
                 None => None,
             };
             answers.push(tl::types::InputPollAnswer { text: text(o.trim()), media }.into());
@@ -259,7 +355,7 @@ impl Worker {
                 answers,
                 close_period: poll.close_period,
                 close_date: None,
-                countries_iso2: None,
+                countries_iso2: (!poll.countries.is_empty()).then_some(poll.countries),
                 hash: 0,
             }
             .into(),
@@ -324,10 +420,10 @@ async fn stop_poll(client: &grammers_client::Client, r: grammers_client::session
     let media = tl::types::InputMediaPoll {
         correct_answers: (poll.quiz && !correct.is_empty()).then_some(correct),
         poll: poll.into(),
-        attached_media: None,
+        attached_media: msg.as_ref().and_then(|m| attached_media(&m.raw)).and_then(media_to_input),
         solution: p.raw_results.solution.clone(),
         solution_entities: p.raw_results.solution_entities.clone(),
-        solution_media: None,
+        solution_media: p.raw_results.solution_media.as_ref().and_then(media_to_input),
     };
     client
         .invoke(&tl::functions::messages::EditMessage {
@@ -347,4 +443,71 @@ async fn stop_poll(client: &grammers_client::Client, r: grammers_client::session
         .await
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_to_input_keeps_photo_doc_and_geo() {
+        let photo = tl::enums::MessageMedia::Photo(tl::types::MessageMediaPhoto {
+            spoiler: true,
+            live_photo: false,
+            photo: Some(tl::types::Photo {
+                has_stickers: false,
+                id: 42,
+                access_hash: 7,
+                file_reference: vec![1, 2],
+                date: 0,
+                sizes: Vec::new(),
+                video_sizes: None,
+                dc_id: 2,
+            }
+            .into()),
+            ttl_seconds: Some(10),
+            video: None,
+        });
+        assert!(matches!(
+            media_to_input(&photo),
+            Some(tl::enums::InputMedia::Photo(p)) if p.spoiler && p.ttl_seconds == Some(10) && matches!(p.id, tl::enums::InputPhoto::Photo(ref id) if id.id == 42 && id.access_hash == 7 && id.file_reference == [1, 2])
+        ));
+
+        let doc = tl::enums::MessageMedia::Document(tl::types::MessageMediaDocument {
+            nopremium: false,
+            spoiler: false,
+            video: true,
+            round: false,
+            voice: false,
+            document: Some(tl::types::Document {
+                id: 99,
+                access_hash: 5,
+                file_reference: vec![3],
+                date: 0,
+                mime_type: "video/mp4".into(),
+                size: 123,
+                thumbs: None,
+                video_thumbs: None,
+                dc_id: 2,
+                attributes: Vec::new(),
+            }
+            .into()),
+            alt_documents: None,
+            video_cover: None,
+            video_timestamp: Some(4),
+            ttl_seconds: None,
+        });
+        assert!(matches!(
+            media_to_input(&doc),
+            Some(tl::enums::InputMedia::Document(d)) if d.video_timestamp == Some(4) && matches!(d.id, tl::enums::InputDocument::Document(ref id) if id.id == 99 && id.access_hash == 5 && id.file_reference == [3])
+        ));
+
+        let geo = tl::enums::MessageMedia::Geo(tl::types::MessageMediaGeo {
+            geo: tl::types::GeoPoint { long: 30.52, lat: 50.45, access_hash: 0, accuracy_radius: Some(50) }.into(),
+        });
+        assert!(matches!(
+            media_to_input(&geo),
+            Some(tl::enums::InputMedia::GeoPoint(g)) if matches!(g.geo_point, tl::enums::InputGeoPoint::Point(ref pt) if (pt.lat - 50.45).abs() < 1e-9 && (pt.long - 30.52).abs() < 1e-9 && pt.accuracy_radius == Some(50))
+        ));
+    }
 }

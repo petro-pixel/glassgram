@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::backend::{NewPoll, PollInfo, PollPic, PollVoter};
+use crate::backend::{NewPoll, PollInfo, PollMedia, PollPic, PollVoter};
 
 /// Limits of the official clients.
 const MAX_OPTIONS: usize = 10;
@@ -31,10 +31,29 @@ fn pics_slot() -> egui::Id {
     egui::Id::unique("poll-pics")
 }
 
-/// A poll picture in `r`, or a placeholder until it arrives; a clip's cover gets a play mark.
+/// A poll picture or location in `r`, or a placeholder until it arrives; a clip's cover gets a play mark.
 fn draw_pic(ui: &Ui, r: Rect, radius: f32, pic: &PollPic) {
-    let tex = ui.ctx().data(|d| d.get_temp::<Pics>(pics_slot())).and_then(|p| p.0.lock().ok()?.get(&pic.id).cloned());
     let p = ui.painter();
+    if let Some((lat, lon)) = pic.geo {
+        p.rect_filled(r, radius, glass::veil(24));
+        let coords = format!("{lat:.4}, {lon:.4}");
+        if r.width() > 80.0 {
+            let icon_r = Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(22.0, 22.0));
+            icons::draw(p, icon_r, Icon::Location, glass::chat_accent());
+            p.text(pos2(icon_r.right() + 10.0, r.center().y), Align2::LEFT_CENTER, &coords, FontId::proportional(13.5), ink());
+        } else {
+            icons::draw(p, Rect::from_center_size(r.center(), vec2(18.0, 18.0)), Icon::Location, glass::chat_accent());
+        }
+        let resp = ui.interact(r, ui.scope_id().with(("poll-geo", lat.to_bits(), lon.to_bits())), Sense::click()).on_hover_text(coords);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            crate::platform::open_url(&format!("https://maps.google.com/?q={lat},{lon}"));
+        }
+        return;
+    }
+    let tex = ui.ctx().data(|d| d.get_temp::<Pics>(pics_slot())).and_then(|p| p.0.lock().ok()?.get(&pic.id).cloned());
     match tex {
         Some(t) => glass::image_rounded(p, r, radius, t.id(), t.size_vec2()),
         None => {
@@ -102,14 +121,36 @@ pub(super) struct PollForm {
     subscribers_only: bool,
     /// Channels always vote anonymously.
     channel: bool,
-    /// A picture above the question, and one per answer row, as files.
-    media: Option<std::path::PathBuf>,
-    pics: Vec<Option<std::path::PathBuf>>,
+    /// Media above the question, and one per answer row.
+    media: Option<PollMedia>,
+    pics: Vec<Option<PollMedia>>,
+    /// Countries allowed to vote (ISO 3166-1 alpha-2).
+    countries: Vec<String>,
+    country_open: bool,
+    country_query: String,
+    /// Inline location picker: (`None` = question, `Some(i)` = answer `i`, coordinates text).
+    geo_for: Option<(Option<usize>, String)>,
 }
 
-/// Asks for an image file.
-fn pick_picture() -> Option<std::path::PathBuf> {
-    rfd::FileDialog::new().set_title(l!("Оберіть зображення", "Choose a picture")).add_filter("Images", &["jpg", "jpeg", "png", "webp"]).pick_file()
+/// Asks for a picture or video file.
+fn pick_media() -> Option<PollMedia> {
+    let path = rfd::FileDialog::new()
+        .set_title(l!("Оберіть фото або відео", "Choose a photo or video"))
+        .add_filter("Media", &["jpg", "jpeg", "png", "webp", "mp4", "mov", "webm", "mkv"])
+        .pick_file()?;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if matches!(ext.as_str(), "mp4" | "mov" | "webm" | "mkv") {
+        Some(PollMedia::Video(path))
+    } else {
+        Some(PollMedia::Photo(path))
+    }
+}
+
+fn media_label(m: &PollMedia) -> String {
+    match m {
+        PollMedia::Photo(p) | PollMedia::Video(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        PollMedia::Geo { lat, lon } => format!("{lat:.4}, {lon:.4}"),
+    }
 }
 
 impl PollForm {
@@ -176,7 +217,7 @@ pub(super) fn card_height(ui: &Ui, poll: &PollInfo, w: f32, k: f32, chosen: &[Ve
     let answering = !poll.voted() && !poll.closed;
     let button = poll.multiple && answering && !chosen.is_empty();
     let add = poll.open_answers && !poll.closed && poll.answers.len() < MAX_OPTIONS;
-    let extra = (if poll.media.is_some() { PIC_H + 6.0 } else { 0.0 } + if poll.countries.is_empty() { 0.0 } else { 18.0 }) * k;
+    let extra = (if let Some(pic) = &poll.media { if pic.geo.is_some() { 44.0 } else { PIC_H + 6.0 } } else { 0.0 } + if poll.countries.is_empty() { 0.0 } else { 18.0 }) * k;
     extra + q.size().y + (22.0 + poll.answers.len() as f32 * 40.0 + if add { 40.0 } else { 0.0 } + 20.0) * k + if button { 40.0 } else { 0.0 }
 }
 
@@ -187,8 +228,9 @@ pub(super) fn draw_card(ui: &mut Ui, m: &Msg, poll: &PollInfo, rect: Rect, k: f3
     let q = question_galley(ui, poll, rect.width(), k);
     let mut y = rect.top();
     if let Some(pic) = &poll.media {
-        draw_pic(ui, Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), PIC_H * k)), 10.0, pic);
-        y += (PIC_H + 6.0) * k;
+        let h = if pic.geo.is_some() { 38.0 } else { PIC_H } * k;
+        draw_pic(ui, Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), h)), 10.0, pic);
+        y += h + 6.0 * k;
     }
     let qh = q.size().y;
     p.galley(pos2(rect.left(), y), q, ink());
@@ -330,12 +372,16 @@ impl App {
             channel,
             media: None,
             pics: vec![None, None],
+            countries: Vec::new(),
+            country_open: false,
+            country_query: String::new(),
+            geo_for: None,
         });
     }
 
     /// Hands the textures of a poll's pictures to the cards drawn this frame.
     pub(super) fn publish_poll_pics(&self, poll: &PollInfo) {
-        let ids: Vec<i64> = poll.media.iter().chain(poll.answers.iter().filter_map(|a| a.media.as_ref())).map(|p| p.id).collect();
+        let ids: Vec<i64> = poll.media.iter().chain(poll.answers.iter().filter_map(|a| a.media.as_ref())).filter(|p| p.geo.is_none()).map(|p| p.id).collect();
         if ids.is_empty() {
             return;
         }
@@ -534,6 +580,8 @@ impl App {
 
     fn poll_form_view(&mut self, ui: &mut Ui) {
         let inner = modal(ui, "poll-form", 440.0, 680.0);
+        let codes: Vec<(String, String)> = self.country_codes().iter().map(|c| (c.iso2.to_uppercase(), c.name.clone())).collect();
+        let mut load_countries = false;
         let Some(f) = &mut self.polls.form else { return };
         let title = if f.quiz { l!("Нова вікторина", "New quiz") } else { l!("Нове опитування", "New poll") };
         ui.painter().text(inner.left_top(), Align2::LEFT_TOP, title, FontId::proportional(17.0), ink());
@@ -553,17 +601,34 @@ impl App {
                 q.request_focus();
             }
             f.pics.resize(f.options.len(), None);
-            // One picture may go above the question.
+            // Photo, video or location above the question.
             let r = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover()).0;
             let label = match &f.media {
-                Some(path) => {
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    lf!("Прибрати зображення: {name}", "Remove the picture: {name}")
-                }
-                None => l!("Додати зображення до питання", "Add a picture to the question").to_owned(),
+                Some(m) => lf!("Прибрати вкладення: {}", "Remove attachment: {}", media_label(m)),
+                None => l!("Додати медіа або геопозицію", "Add media or location").to_owned(),
             };
-            if glass::button(ui, r, "poll-pic", &label, f.media.is_some(), true).clicked() {
-                f.media = if f.media.is_some() { None } else { pick_picture() };
+            let q_btn = glass::button(ui, r, "poll-pic", &label, f.media.is_some(), true);
+            if f.media.is_some() {
+                if q_btn.clicked() {
+                    f.media = None;
+                }
+            } else {
+                egui::Popup::menu(&q_btn).gap(4.0).width(220.0).show(|ui| {
+                    if glass::menu_button(ui, Icon::Image, l!("Фото або відео", "Photo or video")).clicked() {
+                        f.media = pick_media();
+                    }
+                    if glass::menu_button(ui, Icon::Location, l!("Геопозиція…", "Location…")).clicked() {
+                        f.geo_for = Some((None, String::new()));
+                    }
+                });
+            }
+            if let Some((None, ref mut text)) = f.geo_for
+                && let Some(picked) = geo_picker(ui, w, text)
+            {
+                if let Some(m) = picked {
+                    f.media = Some(m);
+                }
+                f.geo_for = None;
             }
             section_title(ui, if f.quiz { l!("Варіанти (позначте правильний)", "Answers (mark the correct one)") } else { l!("Варіанти відповіді", "Answers") });
             let n = f.options.len();
@@ -590,12 +655,31 @@ impl App {
                 let last = i + 1 == n;
                 if !last {
                     field.max.x -= 76.0;
-                    // A picture for this answer.
+                    // Photo, video or location for this answer.
                     let img = Rect::from_center_size(pos2(row.right() - 54.0, row.center().y), vec2(32.0, 32.0));
                     let has = f.pics.get(i).is_some_and(Option::is_some);
-                    let tip = if has { l!("Прибрати зображення", "Remove the picture") } else { l!("Додати зображення", "Add a picture") };
-                    if glass::icon_button(ui, img, ("poll-answer-pic", i), Icon::Image, has, true).on_hover_text(tip).clicked() {
-                        f.pics[i] = if has { None } else { pick_picture() };
+                    let tip = match f.pics.get(i).and_then(Option::as_ref) {
+                        Some(m) => lf!("Прибрати: {}", "Remove: {}", media_label(m)),
+                        None => l!("Додати медіа або геопозицію", "Add media or location").to_owned(),
+                    };
+                    let icon = match f.pics.get(i).and_then(Option::as_ref) {
+                        Some(PollMedia::Geo { .. }) => Icon::Location,
+                        _ => Icon::Image,
+                    };
+                    let abtn = glass::icon_button(ui, img, ("poll-answer-pic", i), icon, has, true).on_hover_text(tip);
+                    if has {
+                        if abtn.clicked() {
+                            f.pics[i] = None;
+                        }
+                    } else {
+                        egui::Popup::menu(&abtn).gap(4.0).width(220.0).show(|ui| {
+                            if glass::menu_button(ui, Icon::Image, l!("Фото або відео", "Photo or video")).clicked() {
+                                f.pics[i] = pick_media();
+                            }
+                            if glass::menu_button(ui, Icon::Location, l!("Геопозиція…", "Location…")).clicked() {
+                                f.geo_for = Some((Some(i), String::new()));
+                            }
+                        });
                     }
                     let x = Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), vec2(32.0, 32.0));
                     if glass::icon_button(ui, x, ("poll-remove", i), Icon::Close, false, n > 2).on_hover_text(l!("Прибрати", "Remove")).clicked() {
@@ -604,6 +688,16 @@ impl App {
                 }
                 let hint = if last { l!("Додати варіант", "Add an answer") } else { l!("Варіант", "Answer") };
                 glass::text_field(ui, field, &mut f.options[i], hint, false);
+                if !last
+                    && let Some((Some(idx), ref mut text)) = f.geo_for
+                    && idx == i
+                    && let Some(picked) = geo_picker(ui, w, text)
+                {
+                    if let Some(m) = picked {
+                        f.pics[i] = Some(m);
+                    }
+                    f.geo_for = None;
+                }
             }
             let left = MAX_OPTIONS.saturating_sub(f.filled().len());
             ui.label(egui::RichText::new(lf!("Можна додати ще {left}", "You can add {left} more")).color(ink_dim()).size(12.5));
@@ -622,6 +716,54 @@ impl App {
             if ui.checkbox(&mut f.quiz, l!("Режим вікторини", "Quiz mode")).changed() && f.quiz {
                 f.multiple = false;
                 f.open_answers = false;
+            }
+
+            // Optional country restriction (`countries_iso2`).
+            section_title(ui, l!("Обмежити країнами", "Limit to countries"));
+            if !f.countries.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    let mut drop_code = None;
+                    for code in &f.countries {
+                        let name = codes.iter().find(|(c, _)| c == code).map_or(code.as_str(), |(_, n)| n.as_str());
+                        if info::chip(ui, &format!("{name} ✕"), true).clicked() {
+                            drop_code = Some(code.clone());
+                        }
+                    }
+                    if let Some(c) = drop_code {
+                        f.countries.retain(|x| x != &c);
+                    }
+                });
+            }
+            let cr = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover()).0;
+            let toggle_label = if f.country_open { l!("Сховати список країн", "Hide countries") } else { l!("Обрати країни…", "Choose countries…") };
+            if glass::button(ui, cr, "poll-countries-toggle", toggle_label, f.country_open, true).clicked() {
+                f.country_open = !f.country_open;
+                if f.country_open && codes.is_empty() {
+                    load_countries = true;
+                }
+            }
+            if f.country_open {
+                let sr = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover()).0;
+                glass::search_field(ui, sr, &mut f.country_query, l!("Пошук країни", "Search country"));
+                if codes.is_empty() {
+                    ui.label(egui::RichText::new(l!("Завантаження…", "Loading…")).color(ink_dim()).size(12.5));
+                } else {
+                    let needle = f.country_query.trim().to_lowercase();
+                    egui::ScrollArea::vertical().id_salt("poll-countries").max_height(130.0).auto_shrink([false, true]).show(ui, |ui| {
+                        for (iso, name) in codes.iter().filter(|(iso, name)| needle.is_empty() || name.to_lowercase().contains(&needle) || iso.to_lowercase().contains(&needle)).take(40) {
+                            let picked = f.countries.contains(iso);
+                            let label = format!("{name} ({iso})");
+                            if glass::menu_button(ui, if picked { Icon::Check } else { Icon::Globe }, &label).clicked() {
+                                if picked {
+                                    f.countries.retain(|c| c != iso);
+                                } else {
+                                    f.countries.push(iso.clone());
+                                }
+                            }
+                        }
+                    });
+                }
             }
 
             section_title(ui, l!("Тривалість", "Duration"));
@@ -696,6 +838,7 @@ impl App {
                 shuffle: f.shuffle,
                 hide_results: f.hide_results,
                 subscribers_only: f.subscribers_only && f.channel,
+                countries: f.countries.clone(),
                 media: f.media.clone(),
                 option_media: f.filled().iter().map(|(i, _)| f.pics.get(*i).cloned().flatten()).collect(),
             };
@@ -703,6 +846,27 @@ impl App {
             self.polls.form = None;
             let reply_to = self.take_reply();
             self.send(Cmd::SendPoll { peer, poll, reply_to, send_as: self.send_as_for(peer) });
+        } else if load_countries {
+            let lang = self.settings.lang.code().to_owned();
+            self.send(Cmd::LoadCountries(lang));
         }
+    }
+}
+
+/// Inline coordinates input inside the "New poll" box.
+/// Returns `Some(Some(geo))` on Add, `Some(None)` on Cancel, `None` while open.
+fn geo_picker(ui: &mut Ui, w: f32, text: &mut String) -> Option<Option<PollMedia>> {
+    let row = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover()).0;
+    let field = Rect::from_min_max(row.min, pos2(row.right() - 124.0, row.bottom()));
+    glass::text_field(ui, field, text, "50.45, 30.52", false);
+    let point = super::share::coordinates(text);
+    let ok = glass::button(ui, Rect::from_min_size(pos2(field.right() + 6.0, row.top()), vec2(80.0, row.height())), "poll-geo-ok", l!("Додати", "Add"), true, point.is_some()).clicked();
+    let cancel = glass::icon_button(ui, Rect::from_min_size(pos2(row.right() - 32.0, row.top()), vec2(32.0, row.height())), "poll-geo-cancel", Icon::Close, false, true).clicked();
+    if let Some((lat, lon)) = point.filter(|_| ok) {
+        Some(Some(PollMedia::Geo { lat, lon }))
+    } else if cancel {
+        Some(None)
+    } else {
+        None
     }
 }

@@ -115,10 +115,19 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
     }
 }
 
-/// A picture for a poll's media: the file the user picked isn't read in the demo.
-fn standin(app: &mut App, id: i64, seed: i32) -> crate::backend::PollPic {
-    app.push_event(Ev::Image { key: ImgKey::Page(id), image: super::media::story_picture(seed) });
-    crate::backend::PollPic { id, video: false }
+/// A picture, clip cover or location for a poll's media: picked files aren't read in the demo.
+fn standin(app: &mut App, media: &crate::backend::PollMedia, id: i64, seed: i32) -> crate::backend::PollPic {
+    match media {
+        crate::backend::PollMedia::Geo { lat, lon } => crate::backend::PollPic { id: 0, video: false, geo: Some((*lat, *lon)) },
+        crate::backend::PollMedia::Video(_) => {
+            app.push_event(Ev::Image { key: ImgKey::Page(id), image: super::media::story_picture(seed) });
+            crate::backend::PollPic { id, video: true, geo: None }
+        }
+        crate::backend::PollMedia::Photo(_) => {
+            app.push_event(Ev::Image { key: ImgKey::Page(id), image: super::media::story_picture(seed) });
+            crate::backend::PollPic { id, video: false, geo: None }
+        }
+    }
 }
 
 /// The offline queue, polls, checklists and media edits.
@@ -156,11 +165,11 @@ fn queued(app: &mut App, cmd: Cmd) {
                 .enumerate()
                 .map(|(i, o)| {
                     // A picked file can't be shown here: a made-up picture stands in for it.
-                    let media = poll.option_media.get(i).is_some_and(Option::is_some).then(|| standin(app, 9010 + i as i64, i as i32));
+                    let media = poll.option_media.get(i).and_then(Option::as_ref).map(|m| standin(app, m, 9010 + i as i64, i as i32));
                     PollOption { text: o.clone(), option: vec![i as u8], voters: 0, chosen: false, correct: poll.quiz == Some(i), media }
                 })
                 .collect();
-            let media = poll.media.is_some().then(|| standin(app, 9009, 7));
+            let media = poll.media.as_ref().map(|m| standin(app, m, 9009, 7));
             let info = PollInfo {
                 question: poll.question,
                 answers,
@@ -173,6 +182,7 @@ fn queued(app: &mut App, cmd: Cmd) {
                 close_date: poll.close_period.map(|p| jiff::Timestamp::now().as_second() + p as i64),
                 solution: Some(poll.solution).filter(|s| !s.is_empty()),
                 media,
+                countries: poll.countries,
                 ..PollInfo::default()
             };
             app.push_event(Ev::NewMsg(Msg { id: rand_ish(), poll: Some(info), ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply_to), send_as) }));

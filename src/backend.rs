@@ -180,7 +180,7 @@ pub use manage::{AdminRights, PartList, Participant};
 mod invites;
 pub use invites::{InviteDraft, InviteLink, JoinRequest};
 pub use privacy::{GlobalPrivacy, PrivacyExceptions};
-pub use polls::{NewPoll, PollVoter};
+pub use polls::{NewPoll, PollMedia, PollVoter};
 pub use todo::NewTodo;
 pub use webapp::{WebAppKind, WebAppOpened};
 mod attachbots;

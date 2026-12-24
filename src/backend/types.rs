@@ -436,12 +436,15 @@ impl Reaction {
     }
 }
 
-/// A picture on a poll or on one of its answers; `id` is the key of `ImgKey::Page`.
+/// A picture or location on a poll or on one of its answers; `id` is the key of `ImgKey::Page` when `geo` is `None`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PollPic {
     pub id: i64,
     /// A clip's cover: drawn with a play mark.
     pub video: bool,
+    /// Coordinates when the attachment is a location instead of a picture.
+    #[serde(default)]
+    pub geo: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
