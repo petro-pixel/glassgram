@@ -150,6 +150,7 @@ mod own_stickers;
 pub use own_stickers::{NewSticker, OWN_EMOJI_MAX, OWN_STICKERS_MAX, OwnEv, OwnOp, OwnSet, STICKER_FILE_EXTS, short_name_ok};
 mod emojikw;
 mod custom_emoji;
+pub use custom_emoji::norm_reaction;
 mod effects;
 pub use effects::Effect;
 mod viewonce;
@@ -567,6 +568,10 @@ pub enum Cmd {
     LoadEmojiKeywords(String),
     /// Pictures of custom emoji by document id; they come as `ImgKey::Emoji`.
     LoadCustomEmoji(Vec<i64>),
+    /// Available standard reactions and their `.tgs` animations (`messages.getAvailableReactions`).
+    LoadAvailableReactions,
+    /// Download the `.tgs` animation for one standard reaction emoji.
+    LoadReactionAnim(String),
     /// The user's custom emoji sets without their emoji (`messages.getEmojiStickers`).
     LoadEmojiSets,
     /// One custom emoji set with its emoji (`messages.getStickerSet`), for the panel and reaction picker.
@@ -878,8 +883,10 @@ pub enum Ev {
     /// `peer: None`: deletion not tied to a channel (private chats and small groups).
     Deleted { ids: Vec<i32>, peer: Option<PeerId> },
     Image { key: ImgKey, image: ColorImage },
-    /// The `.tgs` file of an animated custom emoji, played in text once its still picture is shown.
+    /// The `.tgs` or `.webm` file of an animated custom emoji, played in text once its still picture is shown.
     CustomEmojiFile { id: i64, path: std::path::PathBuf },
+    /// The `.tgs` animation of a standard reaction emoji, played once when reacted with.
+    ReactionAnim { emoji: String, path: std::path::PathBuf },
     /// The installed custom emoji sets, their emoji still empty.
     EmojiSets(Vec<StickerSetInfo>),
     /// One custom emoji set in full.
@@ -1405,6 +1412,8 @@ struct Worker {
     set_hashes: HashMap<i64, i64>,
     /// Bots for inline mode, by username.
     bots: HashMap<String, PeerRef>,
+    /// Standard reaction `.tgs` documents keyed by VS16-stripped emoji.
+    reaction_docs: HashMap<String, tl::types::Document>,
     /// Category notification defaults, to tell which chats are muted.
     notifs: notify::Notifs,
     autodl: crate::settings::AutoDownload,
@@ -1433,6 +1442,7 @@ impl Worker {
             docs: HashMap::new(),
             set_hashes: HashMap::new(),
             bots: HashMap::new(),
+            reaction_docs: HashMap::new(),
             notifs: Arc::default(),
             autodl: Default::default(),
             takeout: None,
@@ -1625,7 +1635,7 @@ impl Worker {
             cmd @ Cmd::LoadGifts(_) => self.gifts_cmd(cmd).await,
             cmd @ Cmd::Report { .. } => self.report_cmd(cmd).await,
             cmd @ Cmd::LoadEmojiKeywords(_) => self.emoji_keywords_cmd(cmd).await,
-            cmd @ (Cmd::LoadCustomEmoji(_) | Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_) | Cmd::LoadFeaturedEmoji) => self.custom_emoji_cmd(cmd).await,
+            cmd @ (Cmd::LoadCustomEmoji(_) | Cmd::LoadAvailableReactions | Cmd::LoadReactionAnim(_) | Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_) | Cmd::LoadFeaturedEmoji) => self.custom_emoji_cmd(cmd).await,
             Cmd::LoadEffects => self.effects_cmd().await,
             cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => self.namecolor_cmd(cmd).await,
             Cmd::LoadSimilarChannels(peer) => self.load_similar(peer).await,

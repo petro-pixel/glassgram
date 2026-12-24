@@ -155,6 +155,13 @@ impl App {
             }
         }
         m.reactions.retain(|r| r.count > 0);
+        if !was_mine && Reaction::custom_id(&emoji).is_none() {
+            let now = self.ctx.input(|i| i.time);
+            if !self.custom_emoji.has_reaction_file(&emoji) {
+                self.send(Cmd::LoadReactionAnim(emoji.clone()));
+            }
+            self.custom_emoji.trigger_reaction(id, &emoji, now);
+        }
         self.send(Cmd::React { peer, id, emoji: (!was_mine).then_some(emoji) });
     }
 
@@ -172,6 +179,7 @@ impl App {
         self.scroll.unseen_below = 0;
         self.send(Cmd::LoadPinned(peer));
         self.open_sponsored(peer);
+        self.send(Cmd::LoadAvailableReactions);
         if self.chats.iter().any(|c| c.id == peer && c.kind == ChatKind::Group) {
             self.open_welcome(peer);
         }

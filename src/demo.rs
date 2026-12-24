@@ -314,6 +314,12 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::LoadStories { .. } | Cmd::LoadStoryTargets { .. } | Cmd::CanPostStory { .. } | Cmd::PostStory { .. } | Cmd::EditStory { .. } | Cmd::DeleteStory { .. } | Cmd::CancelStoryUpload { .. } | Cmd::LoadPeerStories { .. } | Cmd::LoadStoryVideo { .. } | Cmd::ReadStories { .. } | Cmd::ReactStory { .. } | Cmd::StoryStealth { .. } | Cmd::LoadProfileStories { .. } | Cmd::LoadStoryAlbums { .. } | Cmd::LoadStoryViewers { .. } | Cmd::ReplyStory { .. }) => stories::handle(app, cmd),
         cmd @ (Cmd::LoadSavedDialogs { .. } | Cmd::LoadSavedTags { .. } | Cmd::RenameSavedTag { .. } | Cmd::LoadSavedTagged { .. } | Cmd::LoadSavedHistory { .. }) => saved::handle(app, cmd),
         Cmd::LoadCustomEmoji(ids) => custom_emoji::load(app, ids),
+        Cmd::LoadAvailableReactions => {}
+        Cmd::LoadReactionAnim(emoji) => {
+            if let Some(path) = media::demo_tgs() {
+                app.push_event(Ev::ReactionAnim { emoji, path });
+            }
+        }
         cmd @ (Cmd::LoadEmojiSets | Cmd::LoadEmojiSet(_) | Cmd::LoadFeaturedEmoji) => emoji_sets::handle(app, cmd),
         Cmd::LoadEffects => effects::load(app),
         cmd @ (Cmd::LoadPeerColors | Cmd::LoadEmojiStatuses | Cmd::LoadBackgroundEmojis | Cmd::SetNameColor { .. } | Cmd::SetEmojiStatus { .. }) => namecolor::handle(app, cmd),

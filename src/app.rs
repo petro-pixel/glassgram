@@ -1190,6 +1190,7 @@ impl App {
                 self.textures.insert(key, tex);
             }
             Ev::CustomEmojiFile { id, path } => self.custom_emoji.on_file(id, path),
+            Ev::ReactionAnim { emoji, path } => self.custom_emoji.on_reaction_file(emoji, path),
             ev @ (Ev::Effects(_) | Ev::EffectFile { .. }) => self.effects_event(ev),
             Ev::PeerColors { names, profiles } => self.on_peer_colors(names, profiles),
             Ev::EmojiStatuses(ids) => self.on_emoji_statuses(ids),

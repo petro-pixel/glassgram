@@ -6,7 +6,9 @@
 //! kept per document id and one small texture per emoji shows the frame of the moment. Only
 //! emoji painted on screen are played, and only so many at a time; the rest keep their still.
 
+use std::io::Read;
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +24,7 @@ struct Shelf {
     wanted: HashSet<i64>,
     /// Ids already asked for: they are not asked again.
     asked: HashSet<i64>,
-    /// `.tgs` files of animated emoji by document id.
+    /// `.tgs` / `.webm` files of animated emoji by document id.
     files: HashMap<i64, PathBuf>,
     /// Emoji being played.
     anims: HashMap<i64, Anim>,
@@ -32,15 +34,81 @@ struct Shelf {
     broken: HashSet<i64>,
     /// Playing is allowed (autoplay and looping on, "reduce motion" off).
     motion: bool,
+    /// `.tgs` files of standard reaction animations, keyed by VS16-stripped emoji.
+    react_files: HashMap<String, PathBuf>,
+    /// Decoded frames of standard reactions (bounded to `MAX_REACT_CACHE`).
+    react_frames: HashMap<String, Vec<Arc<ColorImage>>>,
+    /// Reactions currently decoding on a background thread.
+    react_rx: HashMap<String, Receiver<Vec<Arc<ColorImage>>>>,
+    /// Reactions whose `.tgs` failed to decode.
+    react_broken: HashSet<String>,
+    /// Active one-shot reaction bursts over reaction chips.
+    bursts: Vec<ReactionBurst>,
 }
 
 /// Frames per second of a played emoji, and the longest loop drawn (Telegram's are up to 3 s).
 const FPS: f64 = 30.0;
 const MAX_SECS: f64 = 3.0;
+/// Maximum reaction burst animation duration in seconds.
+const REACT_MAX_SECS: f64 = 2.0;
+/// Pixel size of decoded standard reaction bursts.
+const REACT_SIDE: usize = 64;
+/// Maximum cached standard reaction animations.
+const MAX_REACT_CACHE: usize = 12;
 /// Emoji played at once; beyond it the others stay still. 24 loops of 90 frames at 48 px ≈ 20 MB.
 const MAX_ANIMS: usize = 24;
 /// Frames of an emoji off screen this long are dropped.
 const KEEP_SECS: f64 = 10.0;
+
+struct ReactionBurst {
+    msg_id: i32,
+    emoji: String,
+    started: f64,
+    tex: Option<TextureHandle>,
+    shown: usize,
+}
+
+/// Splits raw RGBA byte output into at most `max_frames` square images of `side × side`.
+fn split_rgba_frames(bytes: &[u8], side: usize, max_frames: usize) -> Vec<Arc<ColorImage>> {
+    let frame_bytes = side.saturating_mul(side).saturating_mul(4);
+    if frame_bytes == 0 || max_frames == 0 {
+        return Vec::new();
+    }
+    bytes.chunks_exact(frame_bytes).take(max_frames).map(|chunk| Arc::new(ColorImage::from_rgba_unmultiplied([side, side], chunk))).collect()
+}
+
+/// Decodes up to `MAX_SECS` of a `.webm` custom emoji via `ffmpeg` into RGBA frames.
+fn decode_webm(path: &PathBuf, side: usize) -> Option<Vec<Arc<ColorImage>>> {
+    let max_frames = (MAX_SECS * FPS).ceil() as usize;
+    let max_bytes = (max_frames * side * side * 4) as u64;
+    let vf = format!("fps=30,scale={side}:{side}:force_original_aspect_ratio=decrease,pad={side}:{side}:(ow-iw)/2:(oh-ih)/2:color=0x00000000");
+    let mut child = crate::platform::tool("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-t", "3", "-vf", &vf, "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut raw = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        let _ = stdout.take(max_bytes).read_to_end(&mut raw);
+    }
+    let _ = child.wait();
+    let frames = split_rgba_frames(&raw, side, max_frames);
+    (!frames.is_empty()).then_some(frames)
+}
+
+fn decode_tgs(path: &PathBuf, side: usize, max_secs: f64) -> Option<Vec<Arc<ColorImage>>> {
+    let data = std::fs::read(path).ok()?;
+    let mut anim = crate::lottie::Lottie::load(&data, side as u16).ok()?;
+    let count = ((anim.duration().min(max_secs) * FPS).ceil() as usize).max(1);
+    let frames: Vec<Arc<ColorImage>> = (0..count)
+        .map(|k| Arc::new(ColorImage::from_rgba_unmultiplied([side, side], &anim.frame(k as f64 / FPS))))
+        .collect();
+    (!frames.is_empty()).then_some(frames)
+}
 
 struct Anim {
     /// The drawing thread's single answer: the whole loop.
@@ -56,13 +124,11 @@ impl Anim {
     fn start(path: PathBuf, side: usize, now: f64) -> Self {
         let (tx, rx) = sync_channel(1);
         std::thread::spawn(move || {
-            let Ok(data) = std::fs::read(&path) else { return };
-            let Ok(mut anim) = crate::lottie::Lottie::load(&data, side as u16) else { return };
-            let count = ((anim.duration().min(MAX_SECS) * FPS).ceil() as usize).max(1);
-            let frames = (0..count)
-                .map(|k| Arc::new(ColorImage::from_rgba_unmultiplied([side, side], &anim.frame(k as f64 / FPS))))
-                .collect();
-            let _ = tx.send(frames);
+            let is_webm = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("webm"));
+            let frames = if is_webm { decode_webm(&path, side) } else { decode_tgs(&path, side, MAX_SECS) };
+            if let Some(frames) = frames {
+                let _ = tx.send(frames);
+            }
         });
         Self { rx: Some(rx), frames: Vec::new(), tex: None, shown: usize::MAX, started: now, seen_at: now }
     }
@@ -125,6 +191,54 @@ impl CustomEmoji {
         }
     }
 
+    /// Keeps the `.tgs` file of a standard reaction animation.
+    pub(super) fn on_reaction_file(&self, emoji: String, path: PathBuf) {
+        let key = crate::backend::norm_reaction(&emoji);
+        if let Ok(mut s) = self.0.lock() {
+            s.react_files.insert(key.clone(), path.clone());
+            if !s.react_frames.contains_key(&key) && !s.react_rx.contains_key(&key) && !s.react_broken.contains(&key) {
+                let (tx, rx) = sync_channel(1);
+                s.react_rx.insert(key, rx);
+                std::thread::spawn(move || {
+                    if let Some(frames) = decode_tgs(&path, REACT_SIDE, REACT_MAX_SECS) {
+                        let _ = tx.send(frames);
+                    }
+                });
+            }
+        }
+    }
+
+    /// Starts a one-shot animation burst over a standard reaction chip.
+    pub(super) fn trigger_reaction(&self, msg_id: i32, emoji: &str, now: f64) {
+        let key = crate::backend::norm_reaction(emoji);
+        if let Ok(mut s) = self.0.lock() {
+            if !s.motion {
+                return;
+            }
+            if !s.react_frames.contains_key(&key)
+                && !s.react_rx.contains_key(&key)
+                && !s.react_broken.contains(&key)
+                && let Some(path) = s.react_files.get(&key).cloned()
+            {
+                let (tx, rx) = sync_channel(1);
+                s.react_rx.insert(key.clone(), rx);
+                std::thread::spawn(move || {
+                    if let Some(frames) = decode_tgs(&path, REACT_SIDE, REACT_MAX_SECS) {
+                        let _ = tx.send(frames);
+                    }
+                });
+            }
+            s.bursts.retain(|b| !(b.msg_id == msg_id && b.emoji == key));
+            s.bursts.push(ReactionBurst { msg_id, emoji: key, started: now, tex: None, shown: usize::MAX });
+        }
+    }
+
+    /// Whether a `.tgs` file for this standard reaction is already cached in memory.
+    pub(super) fn has_reaction_file(&self, emoji: &str) -> bool {
+        let key = crate::backend::norm_reaction(emoji);
+        self.0.lock().ok().is_some_and(|s| s.react_files.contains_key(&key))
+    }
+
     fn texture(&self, id: i64) -> Option<egui::TextureId> {
         let mut s = self.0.lock().ok()?;
         let still = s.tex.get(&id).map(|t| t.id());
@@ -176,8 +290,50 @@ impl CustomEmoji {
                 }
             }
             anims.retain(|_, a| now - a.seen_at < KEEP_SECS);
+            let done: Vec<String> = s
+                .react_rx
+                .iter()
+                .filter_map(|(k, rx)| match rx.try_recv() {
+                    Ok(frames) => Some((k.clone(), Some(frames))),
+                    Err(TryRecvError::Disconnected) => Some((k.clone(), None)),
+                    Err(TryRecvError::Empty) => None,
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|(k, res)| {
+                    match res {
+                        Some(frames) => {
+                            if s.react_frames.len() >= MAX_REACT_CACHE
+                                && let Some(drop_key) = s.react_frames.keys().next().cloned()
+                            {
+                                s.react_frames.remove(&drop_key);
+                            }
+                            s.react_frames.insert(k.clone(), frames);
+                        }
+                        None => {
+                            s.react_broken.insert(k.clone());
+                        }
+                    }
+                    k
+                })
+                .collect();
+            for k in done {
+                s.react_rx.remove(&k);
+            }
+            let Shelf { bursts, react_frames, react_broken, .. } = &mut *s;
+            bursts.retain(|b| {
+                if let Some(frames) = react_frames.get(&b.emoji) {
+                    (now - b.started) * FPS < frames.len() as f64
+                } else {
+                    !react_broken.contains(&b.emoji) && now - b.started < 4.0
+                }
+            });
+            if !s.bursts.is_empty() {
+                ctx.request_repaint();
+            }
         } else {
             s.anims.clear();
+            s.bursts.clear();
         }
         let wanted = std::mem::take(&mut s.wanted);
         let Shelf { tex, asked, .. } = &mut *s;
@@ -292,6 +448,61 @@ pub(super) fn paint_chip(p: &Painter, id: i64, rect: Rect) {
         p.circle_filled(rect.center(), rect.width() * 0.4, glass::veil(40));
     }
     paint_id(p, id, rect);
+}
+
+/// Draws a one-shot animated `.tgs` burst over a standard reaction chip when active.
+pub(super) fn paint_reaction_burst(p: &Painter, msg_id: i32, emoji: &str, chip: Rect) {
+    let Some(shelf) = CustomEmoji::of(p.ctx()) else { return };
+    let key = crate::backend::norm_reaction(emoji);
+    let now = p.ctx().input(|i| i.time);
+    let Ok(mut s) = shelf.0.lock() else { return };
+    if !s.motion {
+        return;
+    }
+    let Some(frames) = s.react_frames.get(&key).cloned() else { return };
+    let Some(burst) = s.bursts.iter_mut().find(|b| b.msg_id == msg_id && b.emoji == key) else { return };
+    let k = ((now - burst.started).max(0.0) * FPS) as usize;
+    if k >= frames.len() {
+        return;
+    }
+    if k != burst.shown {
+        burst.shown = k;
+        let img = frames[k].clone();
+        match &mut burst.tex {
+            Some(t) => t.set(img, TextureOptions::LINEAR),
+            None => burst.tex = Some(p.ctx().load_texture(format!("react-burst-{msg_id}-{key}"), img, TextureOptions::LINEAR)),
+        }
+    }
+    if let Some(tex) = &burst.tex {
+        let progress = k as f32 / frames.len().max(1) as f32;
+        let alpha = if progress > 0.8 { ((1.0 - progress) / 0.2 * 255.0) as u8 } else { 255 };
+        let center = pos2(chip.left() + 18.0, chip.center().y);
+        let r = Rect::from_center_size(center, egui::Vec2::splat(48.0));
+        p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(alpha));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_rgba_frames;
+
+    #[test]
+    fn norm_reaction_strips_vs16() {
+        assert_eq!(crate::backend::norm_reaction("❤️"), "❤");
+        assert_eq!(crate::backend::norm_reaction("👍"), "👍");
+    }
+
+    #[test]
+    fn split_rgba_frames_caps_and_drops_partial() {
+        let side = 2;
+        let frame_bytes = side * side * 4;
+        let data = vec![200u8; frame_bytes * 4 + 5];
+        let frames = split_rgba_frames(&data, side, 3);
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[0].size, [2, 2]);
+        assert!(split_rgba_frames(&data, 0, 3).is_empty());
+        assert!(split_rgba_frames(&data, side, 0).is_empty());
+    }
 }
 
 /// Draws the pictures of custom emoji over a galley painted at `origin`.

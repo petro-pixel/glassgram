@@ -223,6 +223,9 @@ pub(super) fn reaction_chips(ui: &mut Ui, id: i32, reactions: &[Reaction], left:
             custom_emoji::paint_chip(ui.painter(), doc, Rect::from_center_size(at, egui::Vec2::splat(PICTURE)));
         }
         ui.painter().galley(pos2(rect.left() + 9.0 + extra(r), rect.center().y - g.size().y / 2.0), g, ink());
+        if Reaction::custom_id(&r.emoji).is_none() {
+            custom_emoji::paint_reaction_burst(ui.painter(), id, &r.emoji, rect);
+        }
         if resp.clicked() {
             action = Some(Action::React(id, r.emoji.clone()));
         }
