@@ -78,17 +78,17 @@ pub(super) fn queued_media(app: &mut App, q: &Queued) {
                 match picture {
                     Some(rgba) => {
                         let (mid, size) = (m.id, [rgba.width() as usize, rgba.height() as usize]);
-                        app.push_event(Ev::NewMsg(Msg { photo: true, spoiler, invert_media: above, ttl: once.then_some(crate::backend::VIEW_ONCE), ..m }));
+                        app.push_event(Ev::NewMsg(Msg { photo: true, spoiler, invert_media: above, ttl: once.then_some(crate::backend::VIEW_ONCE), effect: q.effect, ..m }));
                         app.push_event(Ev::Image { key: ImgKey::Photo(peer, mid), image: ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()) });
                     }
-                    None => app.push_event(Ev::NewMsg(Msg { file: Some((name, size)), ..m })),
+                    None => app.push_event(Ev::NewMsg(Msg { file: Some((name, size)), effect: q.effect, ..m })),
                 }
             }
             let _ = std::fs::remove_dir_all(crate::backend::outbox_dir(&crate::accounts::session_path(0), q.key));
         }
         Some(QueuedMedia::Voice { path, duration, waveform }) => {
             let info = MediaInfo { kind: MediaKind::Voice, duration, size: (0, 0), title: String::new(), performer: String::new(), waveform, bytes: 0, doc: 0 };
-            let m = Msg { media: Some(info), ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply), q.send_as) };
+            let m = Msg { media: Some(info), effect: q.effect, ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply), q.send_as) };
             let mid = m.id;
             app.push_event(Ev::NewMsg(m));
             // The file stays on disk: that's what we will play.
@@ -96,7 +96,7 @@ pub(super) fn queued_media(app: &mut App, q: &Queued) {
         }
         Some(QueuedMedia::Round { path, duration }) => {
             let info = MediaInfo { kind: MediaKind::Round, duration, size: (384, 384), title: String::new(), performer: String::new(), waveform: Vec::new(), bytes: 0, doc: 0 };
-            let m = Msg { media: Some(info), ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply), q.send_as) };
+            let m = Msg { media: Some(info), effect: q.effect, ..sendas::posted_as(replied(app, outgoing(peer, String::new(), None), &reply), q.send_as) };
             let mid = m.id;
             app.push_event(Ev::NewMsg(m));
             app.push_event(Ev::MediaReady { peer, id: mid, path });

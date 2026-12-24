@@ -237,11 +237,19 @@ impl App {
         self.effects.list.clone()
     }
 
-    /// The draft goes with the effect picked in the send menu.
-    pub(super) fn send_with_effect(&mut self, effect: i64) {
+    /// Whether the user may send `effect`; opens the Premium offer box when locked.
+    pub(super) fn allow_effect(&mut self, effect: i64) -> bool {
         let premium = self.effects.list.iter().any(|e| e.id == effect && e.premium);
         if premium && !self.profile.premium {
-            self.toast = Some((l!("Цей ефект доступний з Telegram Premium", "This effect needs Telegram Premium").into(), 0.0, true));
+            self.offer_premium(l!("Цей ефект доступний з Telegram Premium", "This effect needs Telegram Premium"));
+            return false;
+        }
+        true
+    }
+
+    /// The draft goes with the effect picked in the send menu.
+    pub(super) fn send_with_effect(&mut self, effect: i64) {
+        if !self.allow_effect(effect) {
             return;
         }
         self.send_draft_with(SendOpts { effect: Some(effect), ..Default::default() });

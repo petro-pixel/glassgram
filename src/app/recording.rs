@@ -63,6 +63,10 @@ impl App {
     }
 
     pub(super) fn send_round(&mut self) {
+        self.send_round_with(None);
+    }
+
+    pub(super) fn send_round_with(&mut self, effect: Option<i64>) {
         let Some((peer, r)) = self.rec.round.take() else { return };
         self.rec.round_tex = None;
         let Some(round) = r.finish() else {
@@ -71,7 +75,7 @@ impl App {
         };
         let reply_to = self.take_reply();
         // The recording's temp file moves into the queue's folder.
-        self.enqueue_media(peer, String::new(), reply_to, QueuedMedia::Round { path: round.path, duration: round.duration }, true);
+        self.enqueue_media_fx(peer, String::new(), reply_to, QueuedMedia::Round { path: round.path, duration: round.duration }, true, effect);
     }
 
     /// Round video recording: a round preview above the input field and a time row in the field.
@@ -141,6 +145,10 @@ impl App {
 
     /// Send the recording: straight from recording mode or from preview playback.
     pub(super) fn send_recording(&mut self) {
+        self.send_recording_with(None);
+    }
+
+    pub(super) fn send_recording_with(&mut self, effect: Option<i64>) {
         if self.dictation.recording {
             return self.finish_dictation();
         }
@@ -153,7 +161,7 @@ impl App {
             self.playback.player.stop();
         }
         let reply_to = self.take_reply();
-        self.enqueue_media(peer, String::new(), reply_to, QueuedMedia::Voice { path: voice.path, duration: voice.duration, waveform: voice.waveform }, true);
+        self.enqueue_media_fx(peer, String::new(), reply_to, QueuedMedia::Voice { path: voice.path, duration: voice.duration, waveform: voice.waveform }, true, effect);
     }
 
     /// Input field while recording: red dot, time, live level and hint.

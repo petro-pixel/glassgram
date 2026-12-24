@@ -769,7 +769,13 @@ impl App {
         }
         if self.rec.round.is_some() {
             self.round_bar(ui, input, rect, now);
-            if glass::icon_button(ui, send_btn, "send", Icon::Send, true, true).on_hover_text(l!("Надіслати відеоповідомлення", "Send video message")).clicked() {
+            let send = glass::icon_button(ui, send_btn, "send", Icon::Send, true, true).on_hover_text(l!("Надіслати відеоповідомлення", "Send video message"));
+            let picked = self.recording_effect_menu(peer, &send);
+            if let Some(id) = picked {
+                if self.allow_effect(id) {
+                    self.send_round_with(Some(id));
+                }
+            } else if send.clicked() {
                 self.send_round();
             }
             self.chat_overlays(ui, peer, rect, header, above);
@@ -777,7 +783,13 @@ impl App {
         }
         if self.rec.draft.is_some() {
             self.voice_draft_bar(ui, input);
-            if glass::icon_button(ui, send_btn, "send", Icon::Send, true, true).on_hover_text(l!("Надіслати голосове", "Send voice message")).clicked() {
+            let send = glass::icon_button(ui, send_btn, "send", Icon::Send, true, true).on_hover_text(l!("Надіслати голосове", "Send voice message"));
+            let picked = self.recording_effect_menu(peer, &send);
+            if let Some(id) = picked {
+                if self.allow_effect(id) {
+                    self.send_recording_with(Some(id));
+                }
+            } else if send.clicked() {
                 self.send_recording();
             }
             self.chat_overlays(ui, peer, rect, header, above);
@@ -786,13 +798,34 @@ impl App {
         if self.rec.voice.is_some() {
             self.recording_bar(ui, input, now);
             let (icon, tip) = if self.dictation.recording { (Icon::Check, l!("Перетворити на текст", "Turn into text")) } else { (Icon::Send, l!("Надіслати голосове", "Send voice message")) };
-            if glass::icon_button(ui, send_btn, "send", icon, true, true).on_hover_text(tip).clicked() {
+            let send = glass::icon_button(ui, send_btn, "send", icon, true, true).on_hover_text(tip);
+            let picked = (!self.dictation.recording).then(|| self.recording_effect_menu(peer, &send)).flatten();
+            if let Some(id) = picked {
+                if self.allow_effect(id) {
+                    self.send_recording_with(Some(id));
+                }
+            } else if send.clicked() {
                 self.send_recording();
             }
             self.chat_overlays(ui, peer, rect, header, above);
             return true;
         }
         false
+    }
+
+    /// Right-click effects strip for recorded voice and round video send buttons (private chats).
+    fn recording_effect_menu(&mut self, peer: PeerId, send: &egui::Response) -> Option<i64> {
+        let effects = self.send_effects(peer);
+        if effects.is_empty() {
+            return None;
+        }
+        let premium = self.profile.premium;
+        let mut picked = None;
+        send.context_menu(|ui| {
+            ui.set_min_width(204.0);
+            picked = effects::strip(ui, &effects, premium, None);
+        });
+        picked
     }
 
     /// Panels over the chat (search, forwarding) and Esc handling.
