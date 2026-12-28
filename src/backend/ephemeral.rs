@@ -49,6 +49,7 @@ pub struct EphemeralMsg {
     /// Protected content: hides the Forward button.
     pub noforwards: bool,
     /// Message id this ephemeral message replies to.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub reply_to: Option<i32>,
 }
 
