@@ -76,10 +76,11 @@ impl App {
     pub(super) fn reply_target(&self) -> Option<ReplyTo> {
         let quote = |peer: PeerId, id: i32| self.quoting.get(peer, id).cloned();
         match (self.compose, self.selected) {
-            (Compose::Reply(id), Some(peer)) => Some(ReplyTo { id, peer: None, quote: quote(peer, id) }),
+            (Compose::Reply(id), Some(peer)) => Some(ReplyTo { id, peer: None, quote: quote(peer, id), ephemeral: false }),
             (Compose::Reply(id), None) => Some(ReplyTo::to(id)),
+            (Compose::ReplyEphemeral(id), _) => Some(ReplyTo::ephemeral(id)),
             (_, peer) => match peer.and_then(|p| self.quoting.elsewhere(p)) {
-                Some((from, id)) => Some(ReplyTo { id, peer: Some(from), quote: quote(from, id) }),
+                Some((from, id)) => Some(ReplyTo { id, peer: Some(from), quote: quote(from, id), ephemeral: false }),
                 None => self.forum.open.filter(|t| *t != GENERAL_TOPIC).map(ReplyTo::to),
             },
         }
@@ -89,7 +90,7 @@ impl App {
     pub(super) fn take_reply(&mut self) -> Option<ReplyTo> {
         let reply = self.reply_target();
         let elsewhere = self.selected.is_some_and(|p| self.quoting.elsewhere(p).is_some());
-        if matches!(self.compose, Compose::Reply(_)) || elsewhere {
+        if matches!(self.compose, Compose::Reply(_) | Compose::ReplyEphemeral(_)) || elsewhere {
             self.compose = Compose::New;
             self.quoting.clear();
         }
@@ -288,6 +289,7 @@ impl App {
         let (icon, title, id) = match self.compose {
             Compose::Reply(id) if quoted.is_some() => (Icon::Reply, l!("Відповідь із цитатою", "Reply with quote"), id),
             Compose::Reply(id) => (Icon::Reply, l!("Відповідь", "Reply"), id),
+            Compose::ReplyEphemeral(id) => (Icon::EyeOff, l!("Відповідь на ефемерне", "Reply to ephemeral"), id),
             Compose::Edit(id) => (Icon::Pencil, l!("Редагування", "Editing"), id),
             Compose::New => return self.elsewhere_bar(ui, peer, rect),
         };
@@ -295,9 +297,16 @@ impl App {
         let p = ui.painter().clone();
         icons::draw(&p, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(18.0, 18.0)), icon, ACCENT);
         p.rect_filled(Rect::from_min_size(pos2(rect.left() + 36.0, rect.top() + 8.0), vec2(3.0, rect.height() - 16.0)), 2.0, ACCENT);
-        let (who, what) = match self.find(peer, id) {
-            Some(m) => (if matches!(self.compose, Compose::Edit(_)) { title.to_owned() } else { format!("{title}: {}", author(m, &self.me)) }, quoted.clone().unwrap_or_else(|| quote(m))),
-            None => (title.to_owned(), String::new()),
+        let (who, what) = match self.compose {
+            Compose::ReplyEphemeral(id) => match self.find_ephemeral(peer, id) {
+                Some(m) if !m.from.is_empty() => (format!("{title}: {}", m.from), m.snippet()),
+                Some(m) => (title.to_owned(), m.snippet()),
+                None => (title.to_owned(), l!("Видно лише вам", "Only you can see this").to_owned()),
+            },
+            _ => match self.find(peer, id) {
+                Some(m) => (if matches!(self.compose, Compose::Edit(_)) { title.to_owned() } else { format!("{title}: {}", author(m, &self.me)) }, quoted.clone().unwrap_or_else(|| quote(m))),
+                None => (title.to_owned(), String::new()),
+            },
         };
         let close = Rect::from_center_size(pos2(rect.right() - 22.0, rect.center().y), vec2(28.0, 28.0));
         // Editing a photo or file: a button to replace it, and the new file's name under the title.

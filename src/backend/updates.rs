@@ -57,6 +57,7 @@ pub(super) async fn update_loop(
                 out.send(Ev::Deleted { ids: d.into_messages(), peer })
             }
             Ok(Update::Raw(raw)) => {
+                ephemeral::fetch_update_media(&raw.raw, &loader);
                 if let Some(ev) = raw_event(&raw.raw, &names, &notifs) {
                     out.send(ev);
                 }

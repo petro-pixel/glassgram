@@ -194,6 +194,7 @@ enum Screen {
 enum Compose {
     New,
     Reply(i32),
+    ReplyEphemeral(i32),
     Edit(i32),
 }
 
@@ -1297,7 +1298,7 @@ impl App {
             Ev::Privacy(key, state) => {
                 self.privacy.rules.insert(key, state);
             }
-            ev @ (Ev::WebPreview { .. } | Ev::Mentions { .. } | Ev::BotCommands { .. } | Ev::EmojiKeywords { .. }) => self.suggest_event(ev),
+            ev @ (Ev::WebPreview { .. } | Ev::Mentions { .. } | Ev::GuestBots(_) | Ev::GuestBotsFound { .. } | Ev::BotCommands { .. } | Ev::EmojiKeywords { .. }) => self.suggest_event(ev),
             Ev::Notice(text) => self.toast = Some((text, 0.0, false)),
             ev @ (Ev::Pinned { .. } | Ev::PinnedChanged { .. } | Ev::UnreadMarks { .. } | Ev::ReadBy { .. } | Ev::Views { .. }) => self.chat_view_event(ev),
             ev @ (Ev::Sponsored { .. } | Ev::SponsoredReport { .. }) => self.sponsored_event(ev),

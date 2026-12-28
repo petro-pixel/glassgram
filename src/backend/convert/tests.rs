@@ -1104,3 +1104,34 @@ fn giveaway_is_a_card_not_a_placeholder() {
     assert!(card.title.contains("Telegram Premium"));
     assert!(card.description.contains("UA"));
 }
+
+#[test]
+fn converts_reply_to_ephemeral_and_guestchat_via_from() {
+    let header = tl::types::MessageReplyHeader {
+        reply_to_scheduled: false,
+        forum_topic: false,
+        quote: false,
+        reply_to_ephemeral: true,
+        reply_to_msg_id: Some(55),
+        reply_to_peer_id: None,
+        reply_from: None,
+        reply_media: None,
+        reply_to_top_id: None,
+        quote_text: None,
+        quote_entities: None,
+        quote_offset: None,
+        todo_item_id: None,
+        poll_option: None,
+        quote_rich: None,
+    };
+    let mut raw = message(72, peer_user(OLENA), None, "Generated reply");
+    raw.reply_to = Some(header.into());
+    raw.guestchat_via_from = Some(peer_user(BOT));
+    let n = names();
+    n.lock().unwrap().insert(PeerId::user_unchecked(BOT), "Guest AI".to_owned());
+    let m = convert(&deliver(raw), &n);
+    assert!(m.reply_ephemeral);
+    assert_eq!(m.reply_to, Some(55));
+    assert_eq!(m.guest_via.as_deref(), Some("Guest AI"));
+}
+

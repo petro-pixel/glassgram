@@ -58,19 +58,22 @@ pub(super) fn handle(app: &mut App, cmd: Cmd) {
             let q = query.to_lowercase();
             let members = MENTIONABLE
                 .into_iter()
-                .map(|(id, name, username, bot)| Mentionable { id: PeerId::user_unchecked(id), name: name.into(), username: username.into(), bot })
+                .map(|(id, name, username, bot)| Mentionable { id: PeerId::user_unchecked(id), name: name.into(), username: username.into(), bot, guest_ai: false })
                 .filter(|m| m.name.to_lowercase().contains(&q) || m.username.starts_with(&q))
                 .collect();
             app.push_event(Ev::Mentions { peer, query, members });
         }
         Cmd::LoadBotCommands(peer) => {
-            let list: &[(&str, &str, &str)] = match peer {
-                p if p == PeerId::user_unchecked(6) => &[("weatherbot", "weather", "Weather now"), ("weatherbot", "forecast", "Weekly forecast"), ("weatherbot", "settings", "City and units")],
-                p if p == PeerId::user_unchecked(HELPER_BOT) => &[("glasshelperbot", "start", "Start"), ("glasshelperbot", "help", "Help"), ("glasshelperbot", "about", "About Glassgram")],
-                p if p == PeerId::user_unchecked(2) => &[("rustdocsbot", "docs", "Search the docs"), ("rustdocsbot", "crate", "Crate info")],
+            let list: &[(&str, &str, &str, bool)] = match peer {
+                p if p == PeerId::user_unchecked(6) => &[("weatherbot", "weather", "Weather now", false), ("weatherbot", "forecast", "Weekly forecast", false), ("weatherbot", "settings", "City and units", false)],
+                p if p == PeerId::user_unchecked(HELPER_BOT) => &[("glasshelperbot", "start", "Start", false), ("glasshelperbot", "help", "Help", false), ("glasshelperbot", "about", "About Glassgram", false)],
+                p if p == PeerId::user_unchecked(2) => &[("rustdocsbot", "docs", "Search the docs", true), ("rustdocsbot", "crate", "Crate info", false)],
                 _ => &[],
             };
-            let commands = list.iter().map(|(bot, command, description)| BotCmd { bot: (*bot).into(), command: (*command).into(), description: (*description).into() }).collect();
+            let commands = list
+                .iter()
+                .map(|(bot, command, description, ephemeral)| BotCmd { bot: (*bot).into(), command: (*command).into(), description: (*description).into(), ephemeral: *ephemeral })
+                .collect();
             // The weather bot has a mini app behind its menu button.
             if peer == PeerId::user_unchecked(6) {
                 app.push_event(Ev::BotMenuApp { peer, text: "Radar".into(), url: "https://example.org/radar".into() });
@@ -148,8 +151,12 @@ fn queued(app: &mut App, cmd: Cmd) {
             let reply = q.reply();
             app.push_event(Ev::NewMsg(Msg { topic: topic.filter(|t| *t != 1), effect: q.effect, ..sendas::posted_as(replied(app, outgoing(q.peer, q.text.clone(), None), &reply), q.send_as) }));
             app.push_event(Ev::QueueSent { key: q.key, peer: q.peer });
-            // A command gets the group bot's answer that only we see.
-            if q.peer == PeerId::user_unchecked(ephemeral::GROUP) && q.text.starts_with('/') {
+            // A reply to an ephemeral card, an @ai_assistant mention, or a command gets a demo bot answer.
+            if let Some(r) = reply.as_ref().filter(|r| r.ephemeral) {
+                ephemeral::reply_answer(app, q.peer, r.id, &q.text);
+            } else if q.text.to_lowercase().contains("@ai_assistant") {
+                ephemeral::guest_reply(app, q.peer, &q.text);
+            } else if q.peer == PeerId::user_unchecked(ephemeral::GROUP) && q.text.starts_with('/') {
                 ephemeral::answer(app, q.peer, &q.text);
             // The team answers with a mention: it counts on the "@" button unless the chat is in view.
             } else if q.peer == PeerId::user_unchecked(2) {

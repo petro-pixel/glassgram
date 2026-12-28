@@ -671,6 +671,13 @@ pub(super) fn bubble(
     let flat_quote = m.reply_quote.as_ref().map(|q| q.replace('\n', " "));
     // In incoming bubbles the quote takes the replied author's colour, as in Telegram.
     let reply = reply.map(|(who, what, color, pattern)| {
+        // Ephemeral ids share no namespace with chat history, so never reuse a looked-up message.
+        let (who, what, color, pattern) = if m.reply_ephemeral {
+            let fallback = m.reply_quote.as_deref().map(|q| q.replace('\n', " ")).unwrap_or_else(|| l!("Видно лише вам", "Only you can see this").to_owned());
+            (l!("Ефемерне повідомлення", "Ephemeral message").to_owned(), fallback, None, None)
+        } else {
+            (who, what, color, pattern)
+        };
         let tones = match color.filter(|_| !m.out) {
             Some(c) => glass::peer_stripe(c),
             None => vec![quote_accent],
@@ -686,6 +693,14 @@ pub(super) fn bubble(
         (elided(ui, &who, 12.5, tones[0], text_w - 12.0), quoted, tones, pattern, rich_quote)
     });
     let fwd = m.forwarded.as_ref().map(|from| elided(ui, &lf!("Переслано від {from}", "Forwarded from {from}"), 12.5, quote_accent, text_w));
+    let guest = m.guest_via.as_ref().map(|name| {
+        let label = if name.is_empty() {
+            l!("через AI", "via AI").to_owned()
+        } else {
+            lf!("через AI · {name}", "via AI · {name}")
+        };
+        elided(ui, &label, 12.5, quote_accent, text_w)
+    });
 
     // Text block under the photo (or the whole bubble if there is no photo).
     let mut block = vec2(0.0, 0.0);
@@ -696,6 +711,10 @@ pub(super) fn bubble(
     if let Some(s) = &sender {
         block.x = block.x.max(s.size().x + rank_w);
         block.y += s.size().y + 2.0;
+    }
+    if let Some(g) = &guest {
+        block.x = block.x.max(g.size().x);
+        block.y += g.size().y + 2.0;
     }
     if let Some((a, b, ..)) = &reply {
         block.x = block.x.max(a.size().x.max(b.size().x) + 12.0).max(140.0);
@@ -830,6 +849,11 @@ pub(super) fn bubble(
         if let Some(r) = rank {
             p.galley(pos2(cursor.x + block.x - r.size().x, cursor.y + (h - r.size().y) / 2.0), r, ink());
         }
+        cursor.y += h + 2.0;
+    }
+    if let Some(g) = guest {
+        let h = g.size().y;
+        p.galley(cursor, g, quote_accent);
         cursor.y += h + 2.0;
     }
     if let Some((a, b, tones, pattern, rich_quote)) = reply {

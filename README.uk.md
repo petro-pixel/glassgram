@@ -5,7 +5,7 @@
 Десктопний клієнт Telegram на Rust з інтерфейсом у стилі **Liquid Glass**.
 
 <!-- progress -->
-**Готовність за дорожньою картою: 84%** `█████████████████░░░` — 145 готово, 27 частково, 17 попереду ([ROADMAP.md](ROADMAP.md))
+**Готовність за дорожньою картою: 84%** `█████████████████░░░` — 146 готово, 26 частково, 17 попереду ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
@@ -196,7 +196,7 @@ Glassgram у трей; вийти — через меню іконки в тре
 | `src/app/aicompose.rs`, `src/backend/aicompose.rs` | Редактор ШІ для чернетки: виправлення, емодзі, переклад, тони (`composeMessageWithAI`, `aicompose.getTones`) |
 | `src/app/giveaways.rs`, `src/backend/giveaways.rs` | Картки розіграшів і результатів, «Про розіграш» (`payments.getGiveawayInfo`) |
 | `src/app/giftcodes.rs`, `src/backend/giftcodes.rs` | Вікно подарункового коду Premium (`t.me/giftcode/…`, `payments.checkGiftCode` / `applyGiftCode`) і картки кодів |
-| `src/app/ephemeral.rs`, `src/backend/ephemeral.rs` | Відповіді ботів, які бачите лише ви (ефемерні повідомлення): картки над низом чату, їхні кнопки |
+| `src/app/ephemeral.rs`, `src/backend/ephemeral.rs` | Відповіді ботів, які бачите лише ви (ефемерні повідомлення): медіа та rich-картки, кнопки, відповіді (`inputReplyToEphemeralMessage`), пересилання, закриття привітань і гостьові AI-боти (згадки `@` у будь-якому чаті, `через AI`) |
 | `src/app/factcheck.rs`, `src/backend/factcheck.rs` | Перевірки фактів під повідомленнями (`getFactCheck` для показаних із `need_check`, згортання, назви країн, зберігаються в кеші), додавання й редагування для фактчекерів (`editFactCheck` / `deleteFactCheck`), теги учасників біля імен авторів |
 | `src/app/member_tags.rs`, `src/backend/member_tags.rs` | Теги учасників: «Додати тег» / «Змінити тег» у меню учасника (`editChatParticipantRank`), теги в списку учасників із сирих учасників, живе `updateChatParticipantRank` |
 | `src/app/calendar.rs` | Календар «Перейти до дати» над чатом (запит — `Cmd::JumpToDate` у `src/backend/chatview.rs`) |

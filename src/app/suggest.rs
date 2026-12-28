@@ -37,6 +37,13 @@ pub(super) struct Suggest {
     pub(super) members: Option<(PeerId, String, Vec<Mentionable>)>,
     members_requested: Option<(PeerId, String)>,
     members_changed_at: f64,
+    /// Cached guest AI bots from `contacts.getTopPeers(bots_guestchat)`.
+    guest_bots: Vec<Mentionable>,
+    guest_bots_requested: bool,
+    /// Last remote guest AI bot search result: `(query, bots)`.
+    guest_found: Option<(String, Vec<Mentionable>)>,
+    guest_requested: Option<String>,
+    guest_changed_at: f64,
     commands: HashMap<PeerId, Vec<BotCmd>>,
     commands_requested: HashSet<PeerId>,
     /// Highlighted popup row.
@@ -80,6 +87,12 @@ impl App {
                 if self.selected == Some(peer) {
                     s.members = Some((peer, query, members));
                 }
+            }
+            Ev::GuestBots(bots) => {
+                s.guest_bots = bots;
+            }
+            Ev::GuestBotsFound { query, bots } => {
+                s.guest_found = Some((query, bots));
             }
             Ev::BotCommands { peer, commands } => {
                 s.commands.insert(peer, commands);
@@ -216,7 +229,7 @@ impl App {
     pub(super) fn suggest_view(&mut self, ui: &mut Ui, peer: PeerId, kind: ChatKind, rect: Rect, now: f64) {
         let popup = match current_token(&self.draft) {
             Some(t) if self.suggest.closed_for.as_ref() == Some(&t) => None,
-            Some(t) if t.starts_with('@') && kind == ChatKind::Group => Some(Popup::Mentions(t[1..].to_owned())),
+            Some(t) if t.starts_with('@') && matches!(kind, ChatKind::Group | ChatKind::User) => Some(Popup::Mentions(t[1..].to_owned())),
             Some(t) if t.starts_with('/') && t.len() == self.draft.len() => Some(Popup::Commands(t[1..].to_owned())),
             Some(t) if t.starts_with(':') => Some(Popup::Emoji(t[1..].to_owned())),
             _ if self.suggest.menu_open => Some(Popup::Commands(String::new())),
@@ -228,8 +241,12 @@ impl App {
         let items = match &popup {
             None => return,
             Some(Popup::Mentions(q)) => {
-                self.request_members(peer, q, now);
-                self.member_items(peer, q)
+                self.ensure_guest_bots();
+                if kind == ChatKind::Group {
+                    self.request_members(peer, q, now);
+                }
+                self.request_guest_bots(q, now);
+                self.member_items(peer, kind, q)
             }
             Some(Popup::Commands(q)) => {
                 if self.suggest.commands_requested.insert(peer) {
@@ -292,6 +309,9 @@ impl App {
                     ui.painter().rect_filled(row, 14.0, glass::veil((hover * 16.0) as u8));
                 }
                 self_row(ui, row, item, self.textures.get(&item_avatar(item)));
+                if matches!(item, Item::Command(c) if c.ephemeral) {
+                    resp.clone().on_hover_text(l!("Відповідь бачите лише ви", "Only you can see the reply"));
+                }
                 if resp.clicked() {
                     clicked = Some(k);
                 }
@@ -336,6 +356,34 @@ impl App {
         }
     }
 
+    fn ensure_guest_bots(&mut self) {
+        if !self.suggest.guest_bots_requested {
+            self.suggest.guest_bots_requested = true;
+            self.send(Cmd::LoadGuestBots);
+        }
+    }
+
+    fn request_guest_bots(&mut self, query: &str, now: f64) {
+        if query.trim().chars().count() < 2 {
+            return;
+        }
+        let s = &mut self.suggest;
+        let key = Some(query.to_owned());
+        if s.guest_requested == key {
+            return;
+        }
+        if s.guest_changed_at == 0.0 {
+            s.guest_changed_at = now;
+        }
+        if now - s.guest_changed_at < MEMBERS_DELAY {
+            self.ctx.request_repaint_after(std::time::Duration::from_secs_f64(MEMBERS_DELAY));
+            return;
+        }
+        s.guest_changed_at = 0.0;
+        s.guest_requested = key;
+        self.send(Cmd::SearchGuestBots(query.to_owned()));
+    }
+
     fn request_members(&mut self, peer: PeerId, query: &str, now: f64) {
         let s = &mut self.suggest;
         let key = Some((peer, query.to_owned()));
@@ -354,19 +402,14 @@ impl App {
         self.send(Cmd::LoadMentions { peer, query: query.to_owned() });
     }
 
-    fn member_items(&self, peer: PeerId, query: &str) -> Vec<Item> {
-        let Some((p, _, members)) = &self.suggest.members else { return Vec::new() };
-        if *p != peer {
-            return Vec::new();
-        }
-        // The previous answer is filtered locally until the new one arrives, so the list does not blink.
-        let q = query.to_lowercase();
-        members
-            .iter()
-            .filter(|m| m.name.to_lowercase().contains(&q) || m.username.to_lowercase().starts_with(&q))
-            .cloned()
-            .map(Item::Member)
-            .collect()
+    fn member_items(&self, peer: PeerId, kind: ChatKind, query: &str) -> Vec<Item> {
+        let members = if kind == ChatKind::Group {
+            self.suggest.members.as_ref().filter(|(p, _, _)| *p == peer).map(|(_, _, m)| m.as_slice()).unwrap_or(&[])
+        } else {
+            &[]
+        };
+        let found = self.suggest.guest_found.as_ref().map(|(_, b)| b.as_slice()).unwrap_or(&[]);
+        merge_mentions(members, &self.suggest.guest_bots, found, query).into_iter().map(Item::Member).collect()
     }
 
     fn command_items(&self, peer: PeerId, query: &str) -> Vec<Item> {
@@ -384,6 +427,24 @@ impl App {
     }
 }
 
+/// Filters group members and guest AI bots by `query`, deduplicating by `PeerId`.
+fn merge_mentions(members: &[Mentionable], guests: &[Mentionable], found: &[Mentionable], query: &str) -> Vec<Mentionable> {
+    let q = query.to_lowercase();
+    let matches = |m: &Mentionable| m.name.to_lowercase().contains(&q) || m.username.to_lowercase().starts_with(&q);
+    let mut out: Vec<Mentionable> = Vec::new();
+    for m in members.iter().filter(|m| matches(m)) {
+        out.push(m.clone());
+    }
+    for g in guests.iter().chain(found.iter()).filter(|g| matches(g)) {
+        if let Some(existing) = out.iter_mut().find(|x| x.id == g.id) {
+            existing.guest_ai |= g.guest_ai;
+        } else {
+            out.push(g.clone());
+        }
+    }
+    out
+}
+
 fn item_avatar(item: &Item) -> ImgKey {
     match item {
         Item::Member(m) => ImgKey::Avatar(m.id),
@@ -398,27 +459,38 @@ fn self_row(ui: &Ui, row: Rect, item: &Item, avatar: Option<&TextureHandle>) {
     match item {
         Item::Member(m) => {
             glass::avatar(p, pos2(row.left() + 26.0, row.center().y), 17.0, &m.name, m.id.bot_api_dialog_id_unchecked(), m.bot.then_some(Icon::Bot), avatar);
-            let name = elided(ui, &m.name, 14.5, ink(), w);
+            let badge_reserve = if m.guest_ai { 34.0 } else { 0.0 };
+            let name = elided(ui, &m.name, 14.5, ink(), (w - badge_reserve).max(40.0));
             let name_w = name.size().x;
             p.galley(pos2(row.left() + 54.0, row.center().y - 9.0), name, ink());
+            let mut next_x = row.left() + 54.0 + name_w + 8.0;
+            if m.guest_ai {
+                let badge = Rect::from_min_size(pos2(next_x, row.center().y - 9.0), vec2(26.0, 18.0));
+                p.rect_filled(badge, 9.0, glass::rgba(ACCENT, 40));
+                let bold = FontId::new(11.0, egui::FontFamily::Name(format::BOLD.into()));
+                p.text(badge.center(), egui::Align2::CENTER_CENTER, l!("AI", "AI"), bold, ACCENT);
+                next_x = badge.right() + 8.0;
+            }
             if !m.username.is_empty() {
-                let at = pos2(row.left() + 54.0 + name_w + 8.0, row.center().y - 8.0);
-                p.galley(at, elided(ui, &format!("@{}", m.username), 13.0, ink_dim(), (w - name_w - 8.0).max(0.0)), ink_dim());
+                let at = pos2(next_x, row.center().y - 8.0);
+                let avail = (row.right() - 12.0 - next_x).max(0.0);
+                p.galley(at, elided(ui, &format!("@{}", m.username), 13.0, ink_dim(), avail), ink_dim());
             }
         }
         Item::Emoji(e, keyword) => {
             p.text(pos2(row.left() + 26.0, row.center().y), egui::Align2::CENTER_CENTER, e, FontId::proportional(24.0), ink());
             p.galley(pos2(row.left() + 54.0, row.center().y - 8.0), elided(ui, &format!(":{keyword}"), 13.5, ink_dim(), w), ink_dim());
         }
-        Item::Command(c) => command_row(ui, row, Icon::Commands, &c.command, &c.description),
-        Item::Quick(r) => command_row(ui, row, Icon::Reply, &r.name, &r.top.replace('\n', " ")),
+        Item::Command(c) => command_row(ui, row, Icon::Commands, &c.command, &c.description, c.ephemeral),
+        Item::Quick(r) => command_row(ui, row, Icon::Reply, &r.name, &r.top.replace('\n', " "), false),
     }
 }
 
 /// A badge with an icon, "/name" in bold and a description after it.
-fn command_row(ui: &Ui, row: Rect, icon: Icon, name: &str, about: &str) {
+fn command_row(ui: &Ui, row: Rect, icon: Icon, name: &str, about: &str, ephemeral: bool) {
     let p = ui.painter();
-    let w = row.width() - 66.0;
+    let eye_reserve = if ephemeral { 24.0 } else { 0.0 };
+    let w = row.width() - 66.0 - eye_reserve;
     let badge = Rect::from_center_size(pos2(row.left() + 26.0, row.center().y), vec2(34.0, 34.0));
     glass::glass(p, badge, Glass::tinted(17.0, ACCENT, 150));
     icons::draw(p, Rect::from_center_size(badge.center(), vec2(18.0, 18.0)), icon, ink());
@@ -428,6 +500,9 @@ fn command_row(ui: &Ui, row: Rect, icon: Icon, name: &str, about: &str) {
     p.galley(pos2(row.left() + 54.0, row.center().y - 9.0), cmd, ink());
     let at = pos2(row.left() + 54.0 + cmd_w + 10.0, row.center().y - 8.0);
     p.galley(at, elided(ui, about, 13.0, ink_dim(), (w - cmd_w - 10.0).max(0.0)), ink_dim());
+    if ephemeral {
+        icons::draw(p, Rect::from_center_size(pos2(row.right() - 18.0, row.center().y), vec2(15.0, 15.0)), Icon::EyeOff, ink_dim());
+    }
 }
 
 /// Puts the cursor at the end of the composer text and keeps the focus there.
@@ -590,6 +665,21 @@ mod tests {
         let mut d = "Привіт @ір".to_owned();
         replace_token(&mut d, "@iryna ");
         assert_eq!(d, "Привіт @iryna ");
+    }
+
+    #[test]
+    fn merges_and_dedupes_guest_ai_mentions() {
+        let m1 = Mentionable { id: PeerId::user_unchecked(10), name: "Alice".into(), username: "alice".into(), bot: false, guest_ai: false };
+        let g1 = Mentionable { id: PeerId::user_unchecked(10), name: "Alice".into(), username: "alice".into(), bot: true, guest_ai: true };
+        let g2 = Mentionable { id: PeerId::user_unchecked(20), name: "AI Assistant".into(), username: "ai_assistant".into(), bot: true, guest_ai: true };
+        let merged = merge_mentions(&[m1], &[g1.clone()], &[g1, g2], "a");
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].id, PeerId::user_unchecked(10));
+        assert!(merged[0].guest_ai);
+        assert_eq!(merged[1].username, "ai_assistant");
+        let filtered = merge_mentions(&[], &[merged[1].clone()], &[], "ai_");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, PeerId::user_unchecked(20));
     }
 }
 

@@ -261,6 +261,7 @@ fn replied(app: &App, m: Msg, reply: &Option<ReplyTo>) -> Msg {
         reply_quote: r.quote.as_ref().map(|q| q.text.clone()),
         reply_quote_spans: r.quote.as_ref().map(|q| q.spans.clone()).unwrap_or_default(),
         reply_elsewhere: r.peer.map(chat),
+        reply_ephemeral: r.ephemeral,
         ..m
     }
 }
@@ -316,7 +317,13 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::GameScores { peer, id } => games::scores(app, peer, id),
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),
         Cmd::LoadWelcomeMessages(peer) => ephemeral::welcome(app, peer),
-        Cmd::DismissWelcomeMessages(_) => {}
+        Cmd::DismissWelcomeMessage { .. } | Cmd::DismissWelcomeMessages(_) => {}
+        Cmd::ForwardEphemeral { from, id, to } => ephemeral::forward(app, from, id, to),
+        Cmd::LoadGuestBots => app.push_event(Ev::GuestBots(ephemeral::guest_bots())),
+        Cmd::SearchGuestBots(query) => {
+            let bots = ephemeral::search_guest_bots(&query);
+            app.push_event(Ev::GuestBotsFound { query, bots });
+        }
         cmd @ (Cmd::LoadCommunities
         | Cmd::LoadCommunityChats { .. }
         | Cmd::LoadCommunityRequests { .. }
@@ -631,7 +638,7 @@ fn demo_profile() -> Profile {
 /// Send queue "from the previous run": one message that failed, to show the red mark and its menu.
 pub fn outbox() -> Vec<Queued> {
     let ts = jiff::Timestamp::now().as_second() - 120;
-    vec![Queued { key: 1, peer: PeerId::user_unchecked(5), text: "Sent the report, have a look when you're online".into(), reply_to: None, silent: false, ts, failed: true, no_webpage: false, quote: None, reply_peer: None, media: None, effect: None, send_as: None }]
+    vec![Queued { key: 1, peer: PeerId::user_unchecked(5), text: "Sent the report, have a look when you're online".into(), reply_to: None, silent: false, ts, failed: true, no_webpage: false, quote: None, reply_peer: None, media: None, effect: None, send_as: None, reply_ephemeral: false }]
 }
 
 /// Demo forum topics: (id, title, color, unread, pinned, closed).

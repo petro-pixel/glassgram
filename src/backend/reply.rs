@@ -9,6 +9,9 @@ use super::*;
 impl Worker {
     /// The reply as the API wants it; the other chat must be one we know.
     pub(super) fn input_reply(&self, reply: &ReplyTo) -> Result<tl::enums::InputReplyTo, String> {
+        if reply.ephemeral {
+            return Ok(ephemeral_reply_to(reply.id));
+        }
         let reply_to_peer_id = match reply.peer {
             Some(p) => Some(self.peer_ref(p)?.into()),
             None => None,
@@ -276,4 +279,25 @@ pub(super) fn video_spoiler(mut media: tl::enums::InputMedia) -> tl::enums::Inpu
         d.spoiler = true;
     }
     media
+}
+
+/// Builds the TL reply header for replying to an ephemeral message.
+pub(super) fn ephemeral_reply_to(id: i32) -> tl::enums::InputReplyTo {
+    tl::types::InputReplyToEphemeralMessage { id }.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ephemeral_reply_uses_dedicated_tl_constructor() {
+        let r = ReplyTo::ephemeral(42);
+        assert!(r.extended());
+        assert_eq!(ReplyTo::local(&Some(r.clone())), Some(42));
+        assert!(matches!(
+            ephemeral_reply_to(r.id),
+            tl::enums::InputReplyTo::EphemeralMessage(tl::types::InputReplyToEphemeralMessage { id: 42 })
+        ));
+    }
 }

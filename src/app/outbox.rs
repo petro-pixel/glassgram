@@ -86,11 +86,11 @@ impl App {
 
     fn enqueue_key(&mut self, key: i64, peer: PeerId, text: String, reply: Option<ReplyTo>, opts: &SendOpts, media: Option<QueuedMedia>) {
         let ts = jiff::Timestamp::now();
-        let (reply_to, reply_peer, quote) = match reply {
-            Some(r) => (Some(r.id), r.peer, r.quote),
-            None => (None, None, None),
+        let (reply_to, reply_peer, quote, reply_ephemeral) = match reply {
+            Some(r) => (Some(r.id), r.peer, r.quote, r.ephemeral),
+            None => (None, None, None, false),
         };
-        let q = Queued { key, peer, text, reply_to, silent: opts.silent, ts: ts.as_second(), failed: false, no_webpage: opts.no_webpage, quote, reply_peer, media, effect: opts.effect, send_as: self.send_as_for(peer) };
+        let q = Queued { key, peer, text, reply_to, silent: opts.silent, ts: ts.as_second(), failed: false, no_webpage: opts.no_webpage, quote, reply_peer, media, effect: opts.effect, send_as: self.send_as_for(peer), reply_ephemeral };
         let id = self.new_local_id();
         let msg = self.queued_msg(&q, id);
         self.outbox.push(Pending { q, id, attempts: 0, next_at: 0.0, in_flight: false });

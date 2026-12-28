@@ -58,16 +58,22 @@ pub struct ReplyTo {
     /// The chat of the replied message when it is not the chat we send to.
     pub peer: Option<PeerId>,
     pub quote: Option<Quote>,
+    /// Replies to an ephemeral message (`inputReplyToEphemeralMessage`).
+    pub ephemeral: bool,
 }
 
 impl ReplyTo {
     pub fn to(id: i32) -> Self {
-        Self { id, peer: None, quote: None }
+        Self { id, peer: None, quote: None, ephemeral: false }
+    }
+
+    pub fn ephemeral(id: i32) -> Self {
+        Self { id, peer: None, quote: None, ephemeral: true }
     }
 
     /// grammers can only reply to a message id in the same chat; the rest needs our own request.
     pub fn extended(&self) -> bool {
-        self.peer.is_some() || self.quote.is_some()
+        self.peer.is_some() || self.quote.is_some() || self.ephemeral
     }
 
     /// The replied message id when it is in the same chat (bubbles look it up there).
@@ -143,11 +149,14 @@ pub struct Queued {
     /// Posted as this channel or account (`send_as`), as chosen when it was queued.
     #[serde(default, with = "crate::cache::peer_id_opt")]
     pub send_as: Option<PeerId>,
+    /// Replies to an ephemeral message (`inputReplyToEphemeralMessage`).
+    #[serde(default)]
+    pub reply_ephemeral: bool,
 }
 
 impl Queued {
     pub fn reply(&self) -> Option<ReplyTo> {
-        self.reply_to.map(|id| ReplyTo { id, peer: self.reply_peer, quote: self.quote.clone() })
+        self.reply_to.map(|id| ReplyTo { id, peer: self.reply_peer, quote: self.quote.clone(), ephemeral: self.reply_ephemeral })
     }
 
     /// Bubble for a message the server doesn't have yet (`id` is local and negative).
@@ -166,6 +175,7 @@ impl Queued {
             reply_quote: self.quote.as_ref().map(|q| q.text.clone()),
             reply_quote_spans: self.quote.as_ref().map(|q| q.spans.clone()).unwrap_or_default(),
             reply_elsewhere: self.reply_peer.map(|_| String::new()),
+            reply_ephemeral: self.reply_ephemeral,
             effect: self.effect,
             // Until it is sent the bubble names what is on its way.
             file: self.media.as_ref().map(|m| {
@@ -731,6 +741,12 @@ pub struct Msg {
     /// The replied message is in another chat (its title): `reply_to` is an id there.
     #[serde(default)]
     pub reply_elsewhere: Option<String>,
+    /// The replied message is an ephemeral message (`messageReplyHeader.reply_to_ephemeral`).
+    #[serde(default)]
+    pub reply_ephemeral: bool,
+    /// Guest AI bot that generated this message (`message.guestchat_via_from`), empty if unknown.
+    #[serde(default)]
+    pub guest_via: Option<String>,
     pub photo: bool,
     /// The photo or video is hidden under a spoiler until clicked.
     #[serde(default)]
@@ -849,6 +865,8 @@ impl Msg {
             reply_quote: None,
             reply_quote_spans: Vec::new(),
             reply_elsewhere: None,
+            reply_ephemeral: false,
+            guest_via: None,
             mentioned: false,
             reaction_unread: false,
             photo: false,

@@ -296,6 +296,8 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         reply_quote_spans,
         // `reply_to_peer_id` is set only for replies to another chat.
         reply_elsewhere: reply_header(m).and_then(|h| h.reply_to_peer_id.as_ref()).map(|p| names.lock().unwrap().get(&PeerId::from(p)).cloned().unwrap_or_default()),
+        reply_ephemeral: reply_header(m).is_some_and(|h| h.reply_to_ephemeral),
+        guest_via: guest_via_from(&m.raw, names),
         photo,
         spoiler: match &m.raw {
             tl::enums::Message::Message(x) => match &x.media {
@@ -393,6 +395,13 @@ fn reply_header(m: &Message) -> Option<&tl::types::MessageReplyHeader> {
         },
         _ => None,
     }
+}
+
+/// Name of the guest AI bot that produced this message (`guestchat_via_from`), empty if unknown.
+fn guest_via_from(raw: &tl::enums::Message, names: &Names) -> Option<String> {
+    let tl::enums::Message::Message(x) = raw else { return None };
+    let peer = x.guestchat_via_from.as_ref()?;
+    Some(names.lock().unwrap().get(&PeerId::from(peer)).cloned().unwrap_or_default())
 }
 
 /// Why Telegram hides a message here.
@@ -545,15 +554,24 @@ pub(super) fn can_post(peer: &Peer) -> bool {
     }
 }
 
-/// Media type of a document from its attributes.
-pub(super) fn media_info(m: &Message) -> Option<MediaInfo> {
-    let Some(Media::Document(d)) = m.media() else { return None };
-    let doc = raw_document(m)?;
+/// File name from a document's attributes, or empty if absent.
+pub(super) fn doc_file_name(doc: &tl::types::Document) -> String {
+    doc.attributes
+        .iter()
+        .find_map(|a| match a {
+            tl::enums::DocumentAttribute::Filename(f) => Some(f.file_name.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// Media type of a raw document from its attributes.
+pub(super) fn doc_media_info(doc: &tl::types::Document, file_name: String) -> Option<MediaInfo> {
     let mut info = MediaInfo {
         kind: MediaKind::Video,
         duration: 0.0,
         size: (0, 0),
-        title: d.name().unwrap_or_default().to_owned(),
+        title: file_name,
         performer: String::new(),
         waveform: Vec::new(),
         bytes: doc.size.max(0) as u64,
@@ -585,6 +603,13 @@ pub(super) fn media_info(m: &Message) -> Option<MediaInfo> {
     }
     info.kind = kind?;
     Some(info)
+}
+
+/// Media type of a document from its attributes.
+pub(super) fn media_info(m: &Message) -> Option<MediaInfo> {
+    let Some(Media::Document(d)) = m.media() else { return None };
+    let doc = raw_document(m)?;
+    doc_media_info(&doc, d.name().unwrap_or_default().to_owned())
 }
 
 /// Telegram waveform: 5-bit values packed back to back.

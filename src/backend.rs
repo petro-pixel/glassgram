@@ -73,7 +73,7 @@ mod invoices;
 mod ephemeral;
 mod communities;
 pub use communities::{Community, CommunityDialog, CommunityDialogs, CommunityLinkRequest, CommunityLinkedChat, PinnedSlot};
-pub use ephemeral::EphemeralMsg;
+pub use ephemeral::{EphemeralMsg, photo_key as ephemeral_photo_key};
 mod info;
 mod member_tags;
 pub use member_tags::TAG_MAX;
@@ -429,8 +429,16 @@ pub enum Cmd {
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
     /// Loads group welcome messages (`ephemeral.getWelcomeMessages`); answered with `Ev::WelcomeMessages`.
     LoadWelcomeMessages(PeerId),
+    /// Dismisses a single group welcome message (`ephemeral.deleteWelcomeMessage`).
+    DismissWelcomeMessage { peer: PeerId, id: i32 },
     /// Dismisses a group's welcome messages (`ephemeral.deleteAllWelcomeMessages`).
     DismissWelcomeMessages(PeerId),
+    /// Forwards an ephemeral message to another chat (`messages.forwardMessages` with `from_ephemeral`).
+    ForwardEphemeral { from: PeerId, id: i32, to: PeerId },
+    /// Loads frequent guest AI bots (`contacts.getTopPeers(bots_guestchat)`).
+    LoadGuestBots,
+    /// Searches guest AI bots via `contacts.search`, filtered to `bot_guestchat`.
+    SearchGuestBots(String),
     /// Where a giveaway stands for us (`payments.getGiveawayInfo`); answered with `Ev::GiveawayInfo`.
     GiveawayInfo { peer: PeerId, id: i32 },
     /// Who gave a Premium gift code and whether it is used (`payments.checkGiftCode`); answered with `Ev::GiftCode`.
@@ -1266,6 +1274,10 @@ pub enum Ev {
     /// A page for Instant View, or why there is none.
     InstantView { url: String, result: Result<IvPage, String> },
     Mentions { peer: PeerId, query: String, members: Vec<Mentionable> },
+    /// Frequent guest AI bots from `contacts.getTopPeers(bots_guestchat)`.
+    GuestBots(Vec<Mentionable>),
+    /// Guest AI bots matching `query` from `contacts.search`.
+    GuestBotsFound { query: String, bots: Vec<Mentionable> },
     BotCommands { peer: PeerId, commands: Vec<BotCmd> },
     ChatDetails { peer: PeerId, details: ChatDetails },
     /// The profile photo of `peer` is a video, now on disk.
@@ -1669,7 +1681,7 @@ impl Worker {
             cmd @ Cmd::GiveawayInfo { .. } => self.giveaways_cmd(cmd).await,
             cmd @ (Cmd::GiftCodeCheck(_) | Cmd::GiftCodeApply(_)) => self.giftcodes_cmd(cmd).await,
             cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,
-            cmd @ (Cmd::PressEphemeral { .. } | Cmd::LoadWelcomeMessages(_) | Cmd::DismissWelcomeMessages(_)) => self.ephemeral_cmd(cmd).await,
+            cmd @ (Cmd::PressEphemeral { .. } | Cmd::LoadWelcomeMessages(_) | Cmd::DismissWelcomeMessage { .. } | Cmd::DismissWelcomeMessages(_) | Cmd::ForwardEphemeral { .. }) => self.ephemeral_cmd(cmd).await,
             cmd @ (Cmd::LoadCommunities
             | Cmd::LoadCommunityChats { .. }
             | Cmd::LoadCommunityRequests { .. }
@@ -1727,6 +1739,8 @@ impl Worker {
             cmd @ (Cmd::InstantView { .. } | Cmd::RichMessage { .. }) => self.instant_view_cmd(cmd).await,
             cmd @ Cmd::RichFile { .. } => self.rich_message_cmd(cmd).await,
             Cmd::LoadMentions { peer, query } => self.load_members(peer, query),
+            Cmd::LoadGuestBots => self.load_guest_bots(),
+            Cmd::SearchGuestBots(query) => self.search_guest_bots(query),
             Cmd::LoadBotCommands(peer) => self.load_bot_commands(peer),
             Cmd::LoadChatInfo(_)
             | Cmd::LoadMembers { .. }
