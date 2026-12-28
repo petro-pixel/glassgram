@@ -584,6 +584,9 @@ impl App {
                     self.chats[i] = c;
                 }
                 self.chats_dirty = true;
+                if folder.is_none() {
+                    self.sync_community_reorder_chats(&order);
+                }
                 self.send(Cmd::ReorderPinned { archived: folder == Some(ARCHIVE), order });
             }
         }

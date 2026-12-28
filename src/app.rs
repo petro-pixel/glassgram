@@ -814,7 +814,7 @@ impl App {
             app.chats = chats;
             app.history = history;
             app.folders = demo::folders();
-            app.on_community_dialogs(demo::community_dialogs());
+            app.community_event(Ev::CommunityDialogs(demo::community_dialogs()));
             app.folder_meta.tags = true;
             if let Some(first) = app.chats.first().map(|c| c.id) {
                 app.open_chat(first);
@@ -1316,12 +1316,18 @@ impl App {
             Ev::GameScores { peer, id, result } => self.on_game_scores(peer, id, result),
             Ev::Ephemeral(m) => self.on_ephemeral(m),
             Ev::WelcomeMessages { peer, msgs } => self.on_welcome_messages(peer, msgs),
-            Ev::Communities(list) => self.on_communities(list),
-            Ev::CommunityChats { id, about, chats } => self.on_community_chats(id, about, chats),
-            Ev::CommunityDialogs(d) => self.on_community_dialogs(d),
-            Ev::CommunityCollapsed { id, collapsed } => self.on_community_collapsed(id, collapsed),
-            Ev::CommunityCandidates(list) => self.on_community_candidates(list),
-            Ev::CommunityEdited(result) => self.on_community_edited(result),
+            ev @ (Ev::Communities(..)
+            | Ev::CommunityChats { .. }
+            | Ev::CommunityRequests { .. }
+            | Ev::CommunityJoinedChats { .. }
+            | Ev::CommunityDialogs(..)
+            | Ev::CommunityCollapsed { .. }
+            | Ev::CommunityPinned { .. }
+            | Ev::CommunityMuted { .. }
+            | Ev::CommunityChanged(..)
+            | Ev::CommunityCandidates(..)
+            | Ev::CommunityCandidateFound(..)
+            | Ev::CommunityEdited(..)) => self.community_event(ev),
             Ev::EphemeralGone { peer, ids } => self.on_ephemeral_gone(peer, ids),
             Ev::MemberTag { chat, user, name, tag } => self.on_member_tag(chat, user, &name, tag),
             Ev::FactChecks { peer, checks } => self.on_fact_checks(peer, checks),
@@ -1559,6 +1565,7 @@ impl App {
                     let c = self.chats.remove(i);
                     self.chats.insert(0, c);
                 }
+                self.sync_community_pin_chat(peer, pinned);
                 Cmd::SetPinned { peer, pinned }
             }
             ChatAction::Mute(muted) => {
@@ -1578,6 +1585,7 @@ impl App {
                 c.archived = archived;
                 if archived {
                     c.pinned = false;
+                    self.sync_community_pin_chat(peer, false);
                 }
                 Cmd::SetArchived { peer, archived }
             }

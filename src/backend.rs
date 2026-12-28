@@ -71,7 +71,7 @@ pub use games::GameScore;
 mod invoices;
 mod ephemeral;
 mod communities;
-pub use communities::{Community, CommunityDialog, CommunityDialogs};
+pub use communities::{Community, CommunityDialog, CommunityDialogs, CommunityLinkRequest, CommunityLinkedChat, PinnedSlot};
 pub use ephemeral::EphemeralMsg;
 mod info;
 mod member_tags;
@@ -398,16 +398,32 @@ pub enum Cmd {
     PlayGame { peer: PeerId, id: i32 },
     /// The communities we are in; answered with `Ev::Communities`.
     LoadCommunities,
-    /// A community's description and linked chats; answered with `Ev::CommunityChats`.
+    /// A community's description, linked chats and pending request count; answered with `Ev::CommunityChats`.
     LoadCommunityChats { id: i64, access_hash: i64 },
+    /// Pending link requests for a community; answered with `Ev::CommunityRequests`.
+    LoadCommunityRequests { id: i64, access_hash: i64 },
+    /// Approves or rejects one pending community link request; answered with `Ev::CommunityEdited`.
+    HandleCommunityRequest { id: i64, access_hash: i64, peer: PeerId, approve: bool },
+    /// Approves or rejects all pending community link requests; answered with `Ev::CommunityEdited`.
+    HandleAllCommunityRequests { id: i64, access_hash: i64, approve: bool },
+    /// Bans or unbans a participant in a community; answered with `Ev::CommunityEdited`.
+    SetCommunityBan { id: i64, access_hash: i64, participant: PeerId, unban: bool },
+    /// Chats of a community that `participant` has joined; answered with `Ev::CommunityJoinedChats`.
+    LoadCommunityJoinedChats { id: i64, access_hash: i64, participant: PeerId },
     /// Folds or unfolds a community's chats in the list; only a failure is answered.
     ToggleCommunityCollapsed { id: i64, access_hash: i64, collapsed: bool },
-    /// Chats we manage that may join a community; answered with `Ev::CommunityCandidates`.
+    /// Pins or unpins a community row in the main chat list; answered with `Ev::CommunityPinned`.
+    SetCommunityPinned { id: i64, access_hash: i64, pinned: bool },
+    /// Mutes or unmutes a community row; answered with `Ev::CommunityMuted`.
+    SetCommunityMuted { id: i64, access_hash: i64, muted: bool },
+    /// Chats and bots that may join a community; answered with `Ev::CommunityCandidates`.
     LoadCommunityCandidates,
+    /// Looks up a bot, chat or user by `@username` for community dialogs; answered with `Ev::CommunityCandidateFound`.
+    FindCommunityCandidate(String),
     /// Creates a community around a chat; answered with `Ev::CommunityEdited`.
-    CreateCommunity { title: String, about: String, peer: PeerId },
-    /// Links a chat to a community or unlinks it; answered with `Ev::CommunityEdited`.
-    SetCommunityLink { id: i64, access_hash: i64, peer: PeerId, linked: bool },
+    CreateCommunity { title: String, about: String, peer: PeerId, hidden: bool },
+    /// Links, updates visibility of, or unlinks a chat in a community; answered with `Ev::CommunityEdited`.
+    SetCommunityLink { id: i64, access_hash: i64, peer: PeerId, linked: bool, hidden: bool },
     /// A callback button on an ephemeral message.
     PressEphemeral { peer: PeerId, id: i32, data: Vec<u8> },
     /// Loads group welcome messages (`ephemeral.getWelcomeMessages`); answered with `Ev::WelcomeMessages`.
@@ -1171,13 +1187,20 @@ pub enum Ev {
     AiToneSaved(AiTone),
     AiToneRemoved(AiToneKey),
     Communities(Vec<Community>),
-    CommunityChats { id: i64, about: String, chats: Vec<ChatInfo> },
-    /// Community rows of the chat list and which chats they link.
+    CommunityChats { id: i64, about: String, chats: Vec<CommunityLinkedChat>, pending_requests: i32 },
+    CommunityRequests { id: i64, requests: Vec<CommunityLinkRequest> },
+    CommunityJoinedChats { id: i64, participant: PeerId, chats: Vec<ChatInfo> },
+    /// Community rows of the chat list, which chats they link and their pinned order.
     CommunityDialogs(CommunityDialogs),
     /// The server refused to fold it: the row's real state.
     CommunityCollapsed { id: i64, collapsed: bool },
+    CommunityPinned { id: i64, pinned: bool },
+    CommunityMuted { id: i64, muted: bool },
+    /// Live signal that a community or dialog folders may have changed (`None` = folders).
+    CommunityChanged(Option<i64>),
     CommunityCandidates(Vec<ChatInfo>),
-    /// A community was created or a link changed, or why not.
+    CommunityCandidateFound(Result<ChatInfo, String>),
+    /// A community was created, a link/request/ban changed, or why not.
     CommunityEdited(Result<(), String>),
     /// A new or edited message only we see.
     Ephemeral(EphemeralMsg),
@@ -1641,7 +1664,20 @@ impl Worker {
             cmd @ (Cmd::GiftCodeCheck(_) | Cmd::GiftCodeApply(_)) => self.giftcodes_cmd(cmd).await,
             cmd @ Cmd::GameScores { .. } => self.games_cmd(cmd).await,
             cmd @ (Cmd::PressEphemeral { .. } | Cmd::LoadWelcomeMessages(_) | Cmd::DismissWelcomeMessages(_)) => self.ephemeral_cmd(cmd).await,
-            cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
+            cmd @ (Cmd::LoadCommunities
+            | Cmd::LoadCommunityChats { .. }
+            | Cmd::LoadCommunityRequests { .. }
+            | Cmd::HandleCommunityRequest { .. }
+            | Cmd::HandleAllCommunityRequests { .. }
+            | Cmd::SetCommunityBan { .. }
+            | Cmd::LoadCommunityJoinedChats { .. }
+            | Cmd::ToggleCommunityCollapsed { .. }
+            | Cmd::SetCommunityPinned { .. }
+            | Cmd::SetCommunityMuted { .. }
+            | Cmd::LoadCommunityCandidates
+            | Cmd::FindCommunityCandidate(_)
+            | Cmd::CreateCommunity { .. }
+            | Cmd::SetCommunityLink { .. }) => self.communities_cmd(cmd).await,
             cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
             cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. }) => self.factcheck_cmd(cmd).await,
             cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => self.widgets_cmd(cmd).await,

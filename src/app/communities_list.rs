@@ -1,11 +1,12 @@
 //! Communities in the chat list: a row with the unread total that folds its linked chats, kept
-//! on the server. Only "All chats" groups them; folders, the archive and search stay flat.
+//! on the server. "All chats" interleaves pinned chats and communities in server order; folders
+//! and the archive include only communities that have at least one linked chat there.
 
 use std::collections::HashMap;
 
 use super::chatlist::{Reorder, RowsOut};
 use super::*;
-use crate::backend::{CommunityDialog, CommunityDialogs};
+use crate::backend::{CommunityDialog, CommunityDialogs, PinnedSlot};
 
 /// How far linked chats sit in from their community.
 const INDENT: f32 = 16.0;
@@ -21,30 +22,40 @@ pub(super) enum Pick {
     Toggle(i64),
     About(i64),
     Link(i64),
+    Pin(i64),
+    Mute(i64),
 }
 
-/// Pinned chats keep their place on top, pinned communities follow them, and any other community
-/// stands where its newest chat would be.
+/// Groups chats into community blocks in "All chats", keeping empty communities visible.
+#[cfg(test)]
 pub(super) fn blocks<'a>(rows: &[&'a ChatInfo], pinned: usize, d: &'a CommunityDialogs) -> Vec<Block<'a>> {
+    blocks_in(rows, pinned, d, false)
+}
+
+/// Groups chats by community. When `filter_empty` is set (folders and the archive), only
+/// communities with at least one unpinned chat in `rows` appear, and folder pins stay on top.
+pub(super) fn blocks_in<'a>(rows: &[&'a ChatInfo], pinned: usize, d: &'a CommunityDialogs, filter_empty: bool) -> Vec<Block<'a>> {
     let link: HashMap<PeerId, i64> = d.links.iter().copied().collect();
     let owner = |c: &ChatInfo| link.get(&c.id).and_then(|id| d.rows.iter().position(|r| r.community.id == *id));
+    let pinned_chats = &rows[..pinned];
+    let unpinned_chats = &rows[pinned..];
     let mut members: Vec<Vec<&ChatInfo>> = vec![Vec::new(); d.rows.len()];
-    for c in &rows[pinned..] {
+    for c in unpinned_chats {
         if let Some(i) = owner(c) {
             members[i].push(c);
         }
     }
     let mut out = Vec::new();
-    if pinned > 0 {
-        out.push(Block::Chats { rows: rows[..pinned].to_vec(), pinned });
-    }
     let mut placed = vec![false; d.rows.len()];
-    for (i, r) in d.rows.iter().enumerate().filter(|(_, r)| r.pinned) {
-        placed[i] = true;
-        out.push(Block::Community { row: r, chats: std::mem::take(&mut members[i]) });
+    if filter_empty {
+        if pinned > 0 {
+            out.push(Block::Chats { rows: pinned_chats.to_vec(), pinned });
+        }
+    } else {
+        push_interleaved_pins(&mut out, pinned_chats, d, &mut members, &mut placed);
     }
     let mut run = Vec::new();
-    for c in &rows[pinned..] {
+    for c in unpinned_chats {
         match owner(c) {
             Some(i) if placed[i] => {}
             Some(i) => {
@@ -60,11 +71,64 @@ pub(super) fn blocks<'a>(rows: &[&'a ChatInfo], pinned: usize, d: &'a CommunityD
     if !run.is_empty() {
         out.push(Block::Chats { rows: run, pinned: 0 });
     }
-    // None of its chats are loaded: the row itself is still a dialog.
-    for (i, r) in d.rows.iter().enumerate().filter(|(i, _)| !placed[*i]) {
-        out.push(Block::Community { row: r, chats: std::mem::take(&mut members[i]) });
+    if !filter_empty {
+        // None of its chats are loaded: the row itself is still a dialog in "All chats".
+        for (i, r) in d.rows.iter().enumerate().filter(|(i, _)| !placed[*i]) {
+            out.push(Block::Community { row: r, chats: std::mem::take(&mut members[i]) });
+        }
     }
     out
+}
+
+/// Emits pinned chats and pinned communities in exact server order, appending any unrecorded pins after.
+fn push_interleaved_pins<'a>(
+    out: &mut Vec<Block<'a>>,
+    pinned_chats: &[&'a ChatInfo],
+    d: &'a CommunityDialogs,
+    members: &mut [Vec<&'a ChatInfo>],
+    placed: &mut [bool],
+) {
+    let mut emitted_chats = vec![false; pinned_chats.len()];
+    let mut pin_run: Vec<&'a ChatInfo> = Vec::new();
+    let flush = |out: &mut Vec<Block<'a>>, run: &mut Vec<&'a ChatInfo>| {
+        if !run.is_empty() {
+            let n = run.len();
+            out.push(Block::Chats { rows: std::mem::take(run), pinned: n });
+        }
+    };
+    for slot in &d.pinned_order {
+        match *slot {
+            PinnedSlot::Chat(pid) => {
+                if let Some(j) = pinned_chats.iter().position(|c| c.id == pid)
+                    && !emitted_chats[j]
+                {
+                    emitted_chats[j] = true;
+                    pin_run.push(pinned_chats[j]);
+                }
+            }
+            PinnedSlot::Community(cid) => {
+                if let Some(i) = d.rows.iter().position(|r| r.community.id == cid && r.pinned)
+                    && !placed[i]
+                {
+                    flush(out, &mut pin_run);
+                    placed[i] = true;
+                    out.push(Block::Community { row: &d.rows[i], chats: std::mem::take(&mut members[i]) });
+                }
+            }
+        }
+    }
+    for (j, c) in pinned_chats.iter().enumerate() {
+        if !emitted_chats[j] {
+            pin_run.push(*c);
+        }
+    }
+    flush(out, &mut pin_run);
+    for i in 0..d.rows.len() {
+        if d.rows[i].pinned && !placed[i] {
+            placed[i] = true;
+            out.push(Block::Community { row: &d.rows[i], chats: std::mem::take(&mut members[i]) });
+        }
+    }
 }
 
 /// Unread messages of the linked chats: those that notify, and the muted rest.
@@ -129,21 +193,28 @@ fn community_row(ui: &mut Ui, row: &CommunityDialog, chats: &[&ChatInfo], tex: O
     } else {
         0.0
     };
+    let pin_w = if row.pinned {
+        let pin_rect = Rect::from_center_size(pos2(rect.right() - 20.0 - badge_w, mid + below + 9.0), vec2(14.0, 14.0));
+        icons::draw(p, pin_rect, Icon::Pin, ink_dim());
+        20.0
+    } else {
+        0.0
+    };
     let names = chats.iter().map(|c| c.title.as_str()).collect::<Vec<_>>().join(", ");
     let preview = if names.is_empty() { l!("Немає чатів у вашому списку", "No chats in your list").to_owned() } else { names };
-    p.galley(pos2(x, mid + below), elided(ui, &preview, 13.5, ink_dim(), rect.right() - x - badge_w - 14.0), ink_dim());
+    p.galley(pos2(x, mid + below), elided(ui, &preview, 13.5, ink_dim(), rect.right() - x - badge_w - pin_w - 14.0), ink_dim());
     resp
 }
 
 impl App {
-    /// The chat rows, with communities in "All chats".
+    /// The chat rows grouped by communities (search stays flat).
     pub(super) fn chat_blocks(&self, ui: &mut Ui, rows: &[&ChatInfo], pinned: usize, query: &str, drag: &mut Option<(Option<i32>, Reorder<PeerId>)>, pick: &mut Option<Pick>) -> RowsOut {
         let d = &self.communities.dialogs;
-        if !query.is_empty() || self.folder.is_some() || d.rows.is_empty() {
+        if !query.is_empty() || d.rows.is_empty() {
             return self.chat_rows(ui, rows, pinned, drag);
         }
         let mut out = RowsOut::default();
-        for block in blocks(rows, pinned, d) {
+        for block in blocks_in(rows, pinned, d, self.folder.is_some()) {
             let part = match block {
                 Block::Chats { rows, pinned } => self.chat_rows(ui, &rows, pinned, drag),
                 Block::Community { row, chats } => self.community_block(ui, row, &chats, drag, pick),
@@ -174,6 +245,14 @@ impl App {
             }
             if row.community.can_manage && glass::menu_button(ui, Icon::Link, l!("Прив'язати чат", "Link a chat")).clicked() {
                 *pick = Some(Pick::Link(id));
+            }
+            let (pin_icon, pin_label) = if row.pinned { (Icon::PinOff, l!("Відкріпити", "Unpin")) } else { (Icon::Pin, l!("Закріпити", "Pin")) };
+            if glass::menu_button(ui, pin_icon, pin_label).clicked() {
+                *pick = Some(Pick::Pin(id));
+            }
+            let (mute_icon, mute_label) = if row.muted { (Icon::Bell, l!("Увімкнути сповіщення", "Unmute")) } else { (Icon::BellOff, l!("Вимкнути сповіщення", "Mute")) };
+            if glass::menu_button(ui, mute_icon, mute_label).clicked() {
+                *pick = Some(Pick::Mute(id));
             }
         });
         // A folded community keeps the open chat in sight.
@@ -209,6 +288,20 @@ impl App {
                     let com = r.community.clone();
                     self.open_community_link(com);
                 }
+            }
+            Pick::Pin(id) => {
+                let Some((access_hash, next)) = self.communities.dialogs.rows.iter().find(|r| r.community.id == id).map(|r| (r.community.access_hash, !r.pinned)) else {
+                    return;
+                };
+                self.on_community_pinned(id, next);
+                self.send(Cmd::SetCommunityPinned { id, access_hash, pinned: next });
+            }
+            Pick::Mute(id) => {
+                let Some((access_hash, next)) = self.communities.dialogs.rows.iter().find(|r| r.community.id == id).map(|r| (r.community.access_hash, !r.muted)) else {
+                    return;
+                };
+                self.on_community_muted(id, next);
+                self.send(Cmd::SetCommunityMuted { id, access_hash, muted: next });
             }
         }
     }
@@ -272,7 +365,7 @@ mod tests {
     fn a_community_stands_where_its_newest_chat_was() {
         let c: Vec<ChatInfo> = (1..=5).map(|i| chat(i, 0, false)).collect();
         let rows: Vec<&ChatInfo> = c.iter().collect();
-        let d = CommunityDialogs { rows: vec![row(70, false)], links: vec![(c[2].id, 70), (c[4].id, 70), (c[0].id, 70)] };
+        let d = CommunityDialogs { rows: vec![row(70, false)], links: vec![(c[2].id, 70), (c[4].id, 70), (c[0].id, 70)], pinned_order: Vec::new() };
         // The first chat is pinned: it stays on top even though it is linked.
         assert_eq!(shape(&blocks(&rows, 1, &d)), vec![vec![1], vec![2], vec![-70, 3, 5], vec![4]]);
     }
@@ -281,8 +374,38 @@ mod tests {
     fn pinned_and_empty_communities_keep_a_row() {
         let c: Vec<ChatInfo> = (1..=2).map(|i| chat(i, 0, false)).collect();
         let rows: Vec<&ChatInfo> = c.iter().collect();
-        let d = CommunityDialogs { rows: vec![row(70, false), row(71, true)], links: vec![(c[1].id, 71)] };
+        let d = CommunityDialogs { rows: vec![row(70, false), row(71, true)], links: vec![(c[1].id, 71)], pinned_order: Vec::new() };
         assert_eq!(shape(&blocks(&rows, 0, &d)), vec![vec![-71, 2], vec![1], vec![-70]]);
+    }
+
+    #[test]
+    fn pinned_order_interleaves_chats_and_communities() {
+        let c: Vec<ChatInfo> = (1..=4).map(|i| chat(i, 0, false)).collect();
+        let rows: Vec<&ChatInfo> = c.iter().collect();
+        let d = CommunityDialogs {
+            rows: vec![row(70, true), row(71, true)],
+            links: vec![(c[3].id, 70)],
+            pinned_order: vec![
+                PinnedSlot::Community(71),
+                PinnedSlot::Chat(c[0].id),
+                PinnedSlot::Community(70),
+                PinnedSlot::Chat(c[1].id),
+            ],
+        };
+        assert_eq!(shape(&blocks(&rows, 2, &d)), vec![vec![-71], vec![1], vec![-70, 4], vec![2], vec![3]]);
+    }
+
+    #[test]
+    fn folder_grouping_omits_empty_and_unrelated_communities() {
+        let c: Vec<ChatInfo> = (1..=4).map(|i| chat(i, 0, false)).collect();
+        let rows: Vec<&ChatInfo> = c.iter().collect();
+        let d = CommunityDialogs {
+            rows: vec![row(70, true), row(71, false), row(72, false)],
+            links: vec![(c[0].id, 70), (c[2].id, 71), (c[3].id, 71)],
+            pinned_order: vec![PinnedSlot::Community(70)],
+        };
+        // Chat 1 is pinned in the folder so community 70 has no unpinned chats left; 72 has no links here.
+        assert_eq!(shape(&blocks_in(&rows, 1, &d, true)), vec![vec![1], vec![2], vec![-71, 3, 4]]);
     }
 
     #[test]

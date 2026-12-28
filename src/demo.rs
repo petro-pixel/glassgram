@@ -311,7 +311,20 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         Cmd::PressEphemeral { peer, id, data } => ephemeral::press(app, peer, id, data),
         Cmd::LoadWelcomeMessages(peer) => ephemeral::welcome(app, peer),
         Cmd::DismissWelcomeMessages(_) => {}
-        cmd @ (Cmd::LoadCommunities | Cmd::LoadCommunityChats { .. } | Cmd::ToggleCommunityCollapsed { .. } | Cmd::LoadCommunityCandidates | Cmd::CreateCommunity { .. } | Cmd::SetCommunityLink { .. }) => communities::handle(app, cmd),
+        cmd @ (Cmd::LoadCommunities
+        | Cmd::LoadCommunityChats { .. }
+        | Cmd::LoadCommunityRequests { .. }
+        | Cmd::HandleCommunityRequest { .. }
+        | Cmd::HandleAllCommunityRequests { .. }
+        | Cmd::SetCommunityBan { .. }
+        | Cmd::LoadCommunityJoinedChats { .. }
+        | Cmd::ToggleCommunityCollapsed { .. }
+        | Cmd::SetCommunityPinned { .. }
+        | Cmd::SetCommunityMuted { .. }
+        | Cmd::LoadCommunityCandidates
+        | Cmd::FindCommunityCandidate(_)
+        | Cmd::CreateCommunity { .. }
+        | Cmd::SetCommunityLink { .. }) => communities::handle(app, cmd),
         cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. } | Cmd::SetMemberTag { .. }) => factcheck::handle(app, cmd),
         cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => widgets::handle(app, cmd),
         Cmd::InstantView { url } => instant_view::open(app, url),
