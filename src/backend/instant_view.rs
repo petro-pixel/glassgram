@@ -17,20 +17,61 @@ const MAX_PICTURES: usize = 60;
 /// Nesting limit for lists, quotes and details inside each other.
 const MAX_DEPTH: u8 = 6;
 
+/// An inline picture inside rich text (`textImage`), fetched as `ImgKey::Page(doc_id)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IvInlineImage {
+    /// Byte range of the placeholder character in `IvText::text`.
+    pub start: usize,
+    pub end: usize,
+    pub doc_id: i64,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// Horizontal alignment for table cells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IvAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+fn one_i32() -> i32 {
+    1
+}
+
+/// One cell of an Instant View or rich message table.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct IvTableCell {
+    pub text: IvText,
+    #[serde(default)]
+    pub header: bool,
+    #[serde(default)]
+    pub align: IvAlign,
+    #[serde(default = "one_i32")]
+    pub colspan: i32,
+    #[serde(default = "one_i32")]
+    pub rowspan: i32,
+}
+
 /// Text with formatting, in the same byte-offset spans as message text.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct IvText {
     pub text: String,
     pub spans: Vec<Span>,
+    /// Inline images placed inside `text`, fetched as `ImgKey::Page(doc_id)`.
+    #[serde(default)]
+    pub images: Vec<IvInlineImage>,
 }
 
 impl IvText {
     pub fn plain(text: &str) -> Self {
-        Self { text: text.to_owned(), spans: Vec::new() }
+        Self { text: text.to_owned(), spans: Vec::new(), images: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty()
+        self.text.trim().is_empty() && self.images.is_empty()
     }
 }
 
@@ -73,6 +114,31 @@ pub enum IvBlock {
     Audio { id: i64, info: MediaInfo, caption: IvText },
     /// A row of buttons (`pageBlockButtonRow`).
     Buttons(Vec<IvButton>),
+    /// A table (`pageBlockTable`) with header, borders, zebra stripes and spans.
+    Table {
+        title: IvText,
+        rows: Vec<Vec<IvTableCell>>,
+        #[serde(default)]
+        bordered: bool,
+        #[serde(default)]
+        striped: bool,
+        #[serde(default)]
+        compact: bool,
+    },
+    /// A map card (`pageBlockMap`).
+    Map {
+        lat: f64,
+        lon: f64,
+        zoom: i32,
+        caption: IvText,
+    },
+    /// A channel card (`pageBlockChannel`).
+    Channel {
+        id: i64,
+        title: String,
+        username: Option<String>,
+        participants: Option<i32>,
+    },
 }
 
 /// A button inside a rich message; its action comes from the sender, so it is untrusted.
@@ -126,11 +192,17 @@ fn push_rich(out: &mut IvText, t: &tl::enums::RichText, depth: u8) {
             return;
         }
         R::TextCustomEmoji(x) => {
-            out.text.push_str(&x.alt);
+            let alt = if x.alt.is_empty() { "⬜" } else { x.alt.as_str() };
+            out.text.push_str(alt);
+            out.spans.push(Span { start, end: out.text.len(), style: Style::CustomEmoji, target: Some(x.document_id.to_string()) });
             return;
         }
-        // Inline pictures need their document; the text flows on without them.
-        R::TextImage(_) => return,
+        R::TextImage(x) => {
+            // Object replacement char holds the slot for the inline document texture.
+            out.text.push('\u{FFFC}');
+            out.images.push(IvInlineImage { start, end: out.text.len(), doc_id: x.document_id, w: x.w, h: x.h });
+            return;
+        }
         R::TextBold(x) => (Some(&x.text), Some(Style::Bold), None),
         // Marked text is highlighted in Telegram; bold is the nearest style we have.
         R::TextMarked(x) => (Some(&x.text), Some(Style::Bold), None),
@@ -278,6 +350,7 @@ fn push_block(out: &mut Vec<IvBlock>, b: &tl::enums::PageBlock, media: &Media, d
                     let shift = t.text.len();
                     t.text.push_str(&p.text);
                     t.spans.extend(p.spans.into_iter().map(|s| Span { start: s.start + shift, end: s.end + shift, ..s }));
+                    t.images.extend(p.images.into_iter().map(|im| IvInlineImage { start: im.start + shift, end: im.end + shift, ..im }));
                 }
             }
             Some(IvBlock::Blockquote { text: t, caption: rich(&x.caption) })
@@ -328,14 +401,13 @@ fn push_block(out: &mut Vec<IvBlock>, b: &tl::enums::PageBlock, media: &Media, d
             }).collect();
             (!articles.is_empty()).then(|| IvBlock::Related { title: rich(&x.title), articles })
         }
-        B::Table(x) => {
-            table(out, x);
-            None
-        }
+        B::Table(x) => table(x),
+        B::Map(x) => map(x),
+        B::Channel(x) => channel(x),
         B::Document(x) => super::rich_message::document(x.document_id, &x.caption, media),
         B::Audio(x) => super::rich_message::document(x.audio_id, &x.caption, media),
         B::ButtonRow(x) => super::rich_message::buttons(x),
-        // Anchors, channels, maps and anything newer are skipped.
+        // Anchors and anything newer are skipped.
         _ => None,
     };
     out.extend(block);
@@ -373,23 +445,55 @@ fn ordered_list(x: &tl::types::PageBlockOrderedList, media: &Media, depth: u8) -
     IvBlock::List(items.collect())
 }
 
-/// No grid yet: the title, then each row as a line with its cells separated.
-fn table(out: &mut Vec<IvBlock>, x: &tl::types::PageBlockTable) {
+/// Structured table preserving style flags, alignment, and cell spans.
+fn table(x: &tl::types::PageBlockTable) -> Option<IvBlock> {
     let title = rich(&x.title);
-    if !title.is_empty() {
-        out.push(IvBlock::Subheader(title));
+    let rows: Vec<Vec<IvTableCell>> = x
+        .rows
+        .iter()
+        .map(|row| {
+            let tl::enums::PageTableRow::Row(row) = row;
+            row.cells
+                .iter()
+                .map(|c| {
+                    let tl::enums::PageTableCell::Cell(c) = c;
+                    let align = if c.align_right {
+                        IvAlign::Right
+                    } else if c.align_center {
+                        IvAlign::Center
+                    } else {
+                        IvAlign::Left
+                    };
+                    IvTableCell {
+                        text: c.text.as_ref().map(rich).unwrap_or_default(),
+                        header: c.header,
+                        align,
+                        colspan: c.colspan.unwrap_or(1).max(1),
+                        rowspan: c.rowspan.unwrap_or(1).max(1),
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    if rows.is_empty() && title.is_empty() {
+        return None;
     }
-    for row in &x.rows {
-        let tl::enums::PageTableRow::Row(row) = row;
-        let cells: Vec<String> = row.cells.iter().map(|c| {
-            let tl::enums::PageTableCell::Cell(c) = c;
-            c.text.as_ref().map(|t| rich(t).text).unwrap_or_default()
-        }).collect();
-        let line = cells.join("  ·  ");
-        if !line.trim().is_empty() {
-            out.push(IvBlock::Paragraph(IvText::plain(&line)));
-        }
-    }
+    Some(IvBlock::Table { title, rows, bordered: x.bordered, striped: x.striped, compact: x.compact })
+}
+
+fn map(x: &tl::types::PageBlockMap) -> Option<IvBlock> {
+    let tl::enums::GeoPoint::Point(g) = &x.geo else { return None };
+    Some(IvBlock::Map { lat: g.lat, lon: g.long, zoom: x.zoom.clamp(1, 20), caption: caption(&x.caption).0 })
+}
+
+fn channel(x: &tl::types::PageBlockChannel) -> Option<IvBlock> {
+    let tl::enums::Chat::Channel(c) = &x.channel else { return None };
+    Some(IvBlock::Channel {
+        id: c.id,
+        title: c.title.clone(),
+        username: c.username.clone().filter(|u| !u.is_empty()),
+        participants: c.participants_count,
+    })
 }
 
 fn children(blocks: &[tl::enums::PageBlock], media: &Media, depth: u8) -> Vec<IvBlock> {
@@ -405,40 +509,108 @@ fn caption_block(c: &tl::enums::PageCaption) -> Option<IvBlock> {
     (!text.is_empty()).then(|| IvBlock::Footer(text))
 }
 
-/// Ids of pictures the blocks show, in order, and whether each is a video's cover.
-fn pictures(blocks: &[IvBlock], out: &mut Vec<(i64, bool)>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PicKind {
+    Photo,
+    Video,
+    Inline,
+}
+
+fn text_images(t: &IvText, out: &mut Vec<(i64, PicKind)>) {
+    out.extend(t.images.iter().map(|im| (im.doc_id, PicKind::Inline)));
+}
+
+/// Ids of pictures and inline images the blocks show, in order.
+fn pictures(blocks: &[IvBlock], out: &mut Vec<(i64, PicKind)>) {
     for b in blocks {
         match b {
-            IvBlock::Media { id, video, .. } => out.push((*id, *video)),
+            IvBlock::Title(t)
+            | IvBlock::Subtitle(t)
+            | IvBlock::Kicker(t)
+            | IvBlock::AuthorDate { author: t, .. }
+            | IvBlock::Header(t)
+            | IvBlock::Subheader(t)
+            | IvBlock::Paragraph(t)
+            | IvBlock::Footer(t) => text_images(t, out),
+            IvBlock::Blockquote { text, caption } | IvBlock::Pullquote { text, caption } => {
+                text_images(text, out);
+                text_images(caption, out);
+            }
+            IvBlock::Media { id, video, caption, credit, .. } => {
+                out.push((*id, if *video { PicKind::Video } else { PicKind::Photo }));
+                text_images(caption, out);
+                text_images(credit, out);
+            }
+            IvBlock::Embed { caption, .. }
+            | IvBlock::Document { caption, .. }
+            | IvBlock::Audio { caption, .. }
+            | IvBlock::Map { caption, .. } => text_images(caption, out),
             IvBlock::List(items) => items.iter().for_each(|(_, b)| pictures(b, out)),
-            IvBlock::Related { articles, .. } => out.extend(articles.iter().filter_map(|a| a.photo.map(|id| (id, false)))),
-            _ => {}
+            IvBlock::Related { title, articles } => {
+                text_images(title, out);
+                out.extend(articles.iter().filter_map(|a| a.photo.map(|id| (id, PicKind::Photo))));
+            }
+            IvBlock::Table { title, rows, .. } => {
+                text_images(title, out);
+                for row in rows {
+                    for cell in row {
+                        text_images(&cell.text, out);
+                    }
+                }
+            }
+            IvBlock::Preformatted(_) | IvBlock::Divider | IvBlock::Buttons(_) | IvBlock::Channel { .. } => {}
         }
     }
 }
 
-/// Starts downloading the page's pictures: photos by their best size, videos by their cover.
-fn load_pictures(loader: &Loader, page: &tl::types::Page, iv: &IvPage) {
+fn best_doc_thumb(d: &tl::types::Document) -> Option<String> {
+    d.thumbs
+        .iter()
+        .flatten()
+        .filter_map(|t| match t {
+            tl::enums::PhotoSize::Size(s) => Some((s.w, s.r#type.clone())),
+            tl::enums::PhotoSize::Progressive(s) => Some((s.w, s.r#type.clone())),
+            _ => None,
+        })
+        .max_by_key(|t| t.0)
+        .map(|t| t.1)
+}
+
+/// Starts downloading the page's pictures: photos by their best size, videos by their cover,
+/// and inline documents either whole (for images / `.tgs`) or by their largest thumbnail.
+pub(super) fn load_pictures(loader: &Loader, page: &tl::types::Page, iv: &IvPage) {
     let mut ids = Vec::new();
     pictures(&iv.blocks, &mut ids);
-    for (id, video) in ids.into_iter().take(MAX_PICTURES) {
-        if video {
-            let doc = page.documents.iter().find_map(|d| match d {
-                tl::enums::Document::Document(d) if d.id == id => Some(d),
-                _ => None,
-            });
-            let thumb = doc.and_then(|d| {
-                d.thumbs.iter().flatten().filter_map(|t| match t {
-                    tl::enums::PhotoSize::Size(s) => Some((s.w, s.r#type.clone())),
-                    tl::enums::PhotoSize::Progressive(s) => Some((s.w, s.r#type.clone())),
+    for (id, kind) in ids.into_iter().take(MAX_PICTURES) {
+        match kind {
+            PicKind::Video => {
+                let doc = page.documents.iter().find_map(|d| match d {
+                    tl::enums::Document::Document(d) if d.id == id => Some(d),
                     _ => None,
-                }).max_by_key(|t| t.0)
-            });
-            if let (Some(doc), Some((_, thumb))) = (doc, thumb) {
-                loader.fetch(ImgKey::Page(id), format!("iv{id}.jpg"), PHOTO_PT, DocLoc { doc: doc.clone(), thumb });
+                });
+                if let (Some(doc), Some(thumb)) = (doc, doc.and_then(best_doc_thumb)) {
+                    loader.fetch(ImgKey::Page(id), format!("iv{id}.jpg"), PHOTO_PT, DocLoc { doc: doc.clone(), thumb });
+                }
             }
-        } else if let Some(photo) = page.photos.iter().find(|p| matches!(p, tl::enums::Photo::Photo(p) if p.id == id)) {
-            loader.page_photo(ImgKey::Page(id), format!("iv{id}.jpg"), Photo::from_raw(photo.clone()));
+            PicKind::Inline => {
+                let doc = page.documents.iter().find_map(|d| match d {
+                    tl::enums::Document::Document(d) if d.id == id => Some(d),
+                    _ => None,
+                });
+                if let Some(doc) = doc {
+                    let whole = (doc.mime_type.starts_with("image/") && doc.size <= 2 * 1024 * 1024)
+                        || doc.mime_type == "application/x-tgsticker";
+                    let thumb = if whole { Some(String::new()) } else { best_doc_thumb(doc) };
+                    if let Some(thumb) = thumb {
+                        loader.fetch(ImgKey::Page(id), format!("iv{id}.jpg"), PHOTO_PT, DocLoc { doc: doc.clone(), thumb });
+                    }
+                }
+            }
+            PicKind::Photo => {
+                if let Some(photo) = page.photos.iter().find(|p| matches!(p, tl::enums::Photo::Photo(p) if p.id == id)) {
+                    loader.page_photo(ImgKey::Page(id), format!("iv{id}.jpg"), Photo::from_raw(photo.clone()));
+                }
+            }
         }
     }
 }
@@ -564,5 +736,167 @@ mod tests {
         assert_eq!(iv.blocks[0], IvBlock::Title(IvText::plain("Title")));
         assert!(matches!(&iv.blocks[1], IvBlock::List(items) if items[0].0 == "3."));
         assert_eq!(iv.views, Some(5));
+    }
+
+    #[test]
+    fn custom_emoji_and_inline_image() {
+        let t: tl::enums::RichText = tl::types::TextConcat {
+            texts: vec![
+                tl::types::TextCustomEmoji { document_id: 111, alt: "💎".into() }.into(),
+                plain(" "),
+                tl::types::TextCustomEmoji { document_id: 222, alt: String::new() }.into(),
+                plain(" "),
+                tl::types::TextImage { document_id: 333, w: 32, h: 24 }.into(),
+            ],
+        }
+        .into();
+        let r = rich(&t);
+        assert_eq!(r.text, "💎 ⬜ \u{FFFC}");
+        assert_eq!(r.spans.len(), 2);
+        assert_eq!((r.spans[0].style, r.spans[0].emoji_id(), &r.text[r.spans[0].start..r.spans[0].end]), (Style::CustomEmoji, Some(111), "💎"));
+        assert_eq!((r.spans[1].style, r.spans[1].emoji_id(), &r.text[r.spans[1].start..r.spans[1].end]), (Style::CustomEmoji, Some(222), "⬜"));
+        assert_eq!(r.images, vec![IvInlineImage { start: r.text.len() - '\u{FFFC}'.len_utf8(), end: r.text.len(), doc_id: 333, w: 32, h: 24 }]);
+
+        let page = IvPage { blocks: vec![IvBlock::Paragraph(r)], ..IvPage::default() };
+        let mut pics = Vec::new();
+        pictures(&page.blocks, &mut pics);
+        assert_eq!(pics, vec![(333, PicKind::Inline)]);
+    }
+
+    fn test_channel(id: i64, title: &str, username: Option<&str>, participants_count: Option<i32>) -> tl::types::Channel {
+        tl::types::Channel {
+            creator: false,
+            left: false,
+            broadcast: true,
+            verified: false,
+            megagroup: false,
+            restricted: false,
+            signatures: false,
+            min: false,
+            scam: false,
+            has_link: false,
+            has_geo: false,
+            slowmode_enabled: false,
+            call_active: false,
+            call_not_empty: false,
+            fake: false,
+            gigagroup: false,
+            noforwards: false,
+            join_to_send: false,
+            join_request: false,
+            forum: false,
+            stories_hidden: false,
+            stories_hidden_min: false,
+            stories_unavailable: false,
+            signature_profiles: false,
+            autotranslation: false,
+            broadcast_messages_allowed: false,
+            monoforum: false,
+            forum_tabs: false,
+            id,
+            access_hash: Some(42),
+            title: title.to_owned(),
+            username: username.map(str::to_owned),
+            photo: tl::enums::ChatPhoto::Empty,
+            date: 0,
+            restriction_reason: None,
+            admin_rights: None,
+            banned_rights: None,
+            default_banned_rights: None,
+            participants_count,
+            usernames: None,
+            stories_max_id: None,
+            color: None,
+            profile_color: None,
+            emoji_status: None,
+            level: None,
+            subscription_until_date: None,
+            bot_verification_icon: None,
+            send_paid_messages_stars: None,
+            forum_sidebar: false,
+            in_news: false,
+            pinned_msg_id: None,
+            linked_monoforum_id: None,
+            linked_community_id: None,
+        }
+    }
+
+    #[test]
+    fn converts_table_map_and_channel() {
+        let cell = |text: &str, header, align_center, align_right, colspan, rowspan| {
+            tl::types::PageTableCell {
+                header,
+                align_center,
+                align_right,
+                valign_middle: false,
+                valign_bottom: false,
+                text: Some(plain(text)),
+                colspan,
+                rowspan,
+            }
+            .into()
+        };
+        let caption: tl::enums::PageCaption = tl::types::PageCaption { text: plain("Kyiv center"), credit: tl::enums::RichText::TextEmpty }.into();
+        let page = tl::types::Page {
+            part: false,
+            rtl: false,
+            v2: true,
+            url: String::new(),
+            blocks: vec![
+                tl::types::PageBlockTable {
+                    bordered: true,
+                    striped: true,
+                    compact: false,
+                    title: plain("Stats"),
+                    rows: vec![
+                        tl::types::PageTableRow { cells: vec![cell("Name", true, false, false, Some(2), None), cell("Score", true, false, true, None, Some(2))] }.into(),
+                        tl::types::PageTableRow { cells: vec![cell("A", false, true, false, None, None), cell("B", false, false, false, None, None)] }.into(),
+                    ],
+                }
+                .into(),
+                tl::types::PageBlockMap {
+                    geo: tl::types::GeoPoint { long: 30.5234, lat: 50.4501, access_hash: 1, accuracy_radius: None }.into(),
+                    zoom: 12,
+                    w: 600,
+                    h: 300,
+                    caption: caption.clone(),
+                }
+                .into(),
+                tl::types::PageBlockMap { geo: tl::enums::GeoPoint::Empty, zoom: 12, w: 600, h: 300, caption }.into(),
+                tl::types::PageBlockChannel { channel: test_channel(10, "Rust Ukraine", Some("rust_ukraine"), Some(1240)).into() }.into(),
+                tl::types::PageBlockChannel { channel: tl::enums::Chat::Empty(tl::types::ChatEmpty { id: 9 }).into() }.into(),
+            ],
+            photos: Vec::new(),
+            documents: Vec::new(),
+            views: None,
+        };
+        let iv = convert(&page);
+        assert_eq!(iv.blocks.len(), 3);
+        match &iv.blocks[0] {
+            IvBlock::Table { title, rows, bordered, striped, compact } => {
+                assert_eq!(title.text, "Stats");
+                assert!(*bordered && *striped && !*compact);
+                assert_eq!((rows[0][0].header, rows[0][0].colspan, rows[0][0].rowspan), (true, 2, 1));
+                assert_eq!((rows[0][1].align, rows[0][1].rowspan), (IvAlign::Right, 2));
+                assert_eq!(rows[1][0].align, IvAlign::Center);
+            }
+            other => panic!("expected table, got {other:?}"),
+        }
+        assert_eq!(
+            iv.blocks[1],
+            IvBlock::Map { lat: 50.4501, lon: 30.5234, zoom: 12, caption: IvText::plain("Kyiv center") }
+        );
+        assert_eq!(
+            iv.blocks[2],
+            IvBlock::Channel { id: 10, title: "Rust Ukraine".into(), username: Some("rust_ukraine".into()), participants: Some(1240) }
+        );
+    }
+
+    #[test]
+    fn serde_defaults_keep_old_cache_working() {
+        let old: IvText = serde_json::from_str(r#"{"text":"hi","spans":[]}"#).unwrap();
+        assert!(old.images.is_empty());
+        let cell: IvTableCell = serde_json::from_str(r#"{"text":{"text":"x","spans":[]}}"#).unwrap();
+        assert_eq!((cell.header, cell.align, cell.colspan, cell.rowspan), (false, IvAlign::Left, 1, 1));
     }
 }

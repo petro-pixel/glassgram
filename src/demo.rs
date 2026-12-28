@@ -256,7 +256,13 @@ pub fn folders() -> Vec<Folder> {
 fn replied(app: &App, m: Msg, reply: &Option<ReplyTo>) -> Msg {
     let Some(r) = reply else { return m };
     let chat = |p: PeerId| app.demo_history().find(|(x, _, _)| *x == p).map(|(_, (title, _), _)| title.to_owned()).unwrap_or_default();
-    Msg { reply_to: Some(r.id), reply_quote: r.quote.as_ref().map(|q| q.text.clone()), reply_elsewhere: r.peer.map(chat), ..m }
+    Msg {
+        reply_to: Some(r.id),
+        reply_quote: r.quote.as_ref().map(|q| q.text.clone()),
+        reply_quote_spans: r.quote.as_ref().map(|q| q.spans.clone()).unwrap_or_default(),
+        reply_elsewhere: r.peer.map(chat),
+        ..m
+    }
 }
 
 fn outgoing(peer: PeerId, markup: String, reply_to: Option<i32>) -> Msg {
@@ -329,7 +335,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => widgets::handle(app, cmd),
         Cmd::InstantView { url } => instant_view::open(app, url),
         Cmd::RichMessage { key, .. } => instant_view::open(app, key),
-        cmd @ Cmd::RichFile { .. } => rich_message::handle(app, cmd),
+        cmd @ (Cmd::RichFile { .. } | Cmd::TranslateRich { .. } | Cmd::SaveMusic { rich: Some(_), .. } | Cmd::ReportMusicListen { rich: Some(_), .. }) => rich_message::handle(app, cmd),
         cmd @ (Cmd::SendLocation { .. } | Cmd::SendContact { .. }) => share::handle(app, cmd),
         cmd @ (Cmd::LoadStories { .. } | Cmd::LoadStoryTargets { .. } | Cmd::CanPostStory { .. } | Cmd::PostStory { .. } | Cmd::EditStory { .. } | Cmd::DeleteStory { .. } | Cmd::CancelStoryUpload { .. } | Cmd::LoadPeerStories { .. } | Cmd::LoadStoryVideo { .. } | Cmd::ReadStories { .. } | Cmd::ReactStory { .. } | Cmd::StoryStealth { .. } | Cmd::LoadProfileStories { .. } | Cmd::LoadStoryAlbums { .. } | Cmd::LoadStoryViewers { .. } | Cmd::ReplyStory { .. }) => stories::handle(app, cmd),
         cmd @ (Cmd::LoadSavedDialogs { .. } | Cmd::LoadSavedTags { .. } | Cmd::RenameSavedTag { .. } | Cmd::LoadSavedTagged { .. } | Cmd::LoadSavedHistory { .. }) => saved::handle(app, cmd),

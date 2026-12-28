@@ -53,7 +53,7 @@ fn styled(text: &str, marks: &[(&str, Style, Option<&str>)]) -> IvText {
             Some(Span { start, end: start + part.len(), style: *style, target: target.map(str::to_owned) })
         })
         .collect();
-    IvText { text: text.into(), spans }
+    IvText { text: text.into(), spans, images: Vec::new() }
 }
 
 fn p(text: &str) -> IvBlock {

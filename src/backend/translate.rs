@@ -5,7 +5,7 @@
 use grammers_client::session::types::{PeerId, PeerKind};
 use grammers_client::tl;
 
-use super::{Cmd, Ev, Worker, log_error};
+use super::{Cmd, Ev, IvPage, Loader, Worker, instant_view, log_error};
 use crate::format;
 use crate::i18n::lf;
 
@@ -13,6 +13,30 @@ use crate::i18n::lf;
 pub const TRANSLATE_BATCH: usize = 20;
 /// And at most this much text per request, so long posts don't make one huge request.
 pub const TRANSLATE_CHARS: usize = 24 * 1024;
+
+/// Converts `messages.translateRichMessage` items into `(msg_id, IvPage)` pairs, fetching pictures.
+pub(super) fn convert_translated_rich(ids: &[i32], result: Vec<tl::enums::RichMessage>, loader: Option<&Loader>) -> Vec<(i32, IvPage)> {
+    ids.iter()
+        .zip(result)
+        .map(|(&id, tl::enums::RichMessage::Message(r))| {
+            let page = tl::types::Page {
+                part: r.part,
+                rtl: r.rtl,
+                v2: true,
+                url: String::new(),
+                blocks: r.blocks,
+                photos: r.photos,
+                documents: r.documents,
+                views: None,
+            };
+            let iv = instant_view::convert(&page);
+            if let Some(loader) = loader {
+                instant_view::load_pictures(loader, &page, &iv);
+            }
+            (id, iv)
+        })
+        .collect()
+}
 
 fn chat_disabled(full: tl::enums::messages::ChatFull) -> bool {
     let tl::enums::messages::ChatFull::Full(f) = full;
@@ -51,6 +75,7 @@ impl Worker {
         match cmd {
             Cmd::LoadTranslationOffer(peer) => self.translation_offer(peer),
             Cmd::TranslateMany { peer, ids, to } => self.translate_many(peer, ids, to),
+            Cmd::TranslateRich { peer, ids, to } => self.translate_rich(peer, ids, to),
             Cmd::TogglePeerTranslations { peer, disabled } => {
                 let client = self.client()?;
                 let req = tl::functions::messages::TogglePeerTranslations { disabled, peer: self.peer_ref(peer)?.into() };
@@ -104,5 +129,52 @@ impl Worker {
             out.send(Ev::TranslatedMany { peer, ids, to, result });
         });
         Ok(())
+    }
+
+    fn translate_rich(&self, peer: PeerId, ids: Vec<i32>, to: String) -> Result<(), String> {
+        let client = self.client()?;
+        let r = self.peer_ref(peer)?;
+        let (out, loader) = (self.out.clone(), self.loader.clone());
+        tokio::spawn(async move {
+            let req = tl::functions::messages::TranslateRichMessage {
+                peer: Some(r.into()),
+                id: Some(ids.clone()),
+                text: None,
+                to_lang: to.clone(),
+                tone: None,
+            };
+            let result = match client.invoke(&req).await {
+                Ok(tl::enums::messages::TranslatedRichMessage::Message(t)) => Ok(convert_translated_rich(&ids, t.result, loader.as_ref())),
+                Err(e) => Err(lf!("Не вдалося перекласти: {e}", "Could not translate: {e}")),
+            };
+            out.send(Ev::TranslatedRich { peer, ids, to, result });
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::{IvBlock, IvText};
+
+    #[test]
+    fn converts_translated_rich_in_order() {
+        let raw = |text: &str| {
+            tl::types::RichMessage {
+                rtl: false,
+                part: false,
+                blocks: vec![tl::types::PageBlockParagraph { text: tl::types::TextPlain { text: text.into() }.into() }.into()],
+                photos: Vec::new(),
+                documents: Vec::new(),
+            }
+            .into()
+        };
+        let got = convert_translated_rich(&[11, 42], vec![raw("Привіт"), raw("Світ")], None);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].0, 11);
+        assert_eq!(got[0].1.blocks, vec![IvBlock::Paragraph(IvText::plain("Привіт"))]);
+        assert_eq!(got[1].0, 42);
+        assert_eq!(got[1].1.blocks, vec![IvBlock::Paragraph(IvText::plain("Світ"))]);
     }
 }

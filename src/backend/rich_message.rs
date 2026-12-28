@@ -4,6 +4,7 @@
 
 use super::instant_view::{self, IvBlock, IvButton, IvPage, IvText, Media as PageMedia};
 use super::*;
+use crate::format::Style;
 
 /// Converts a raw `RichMessage` directly to plain text (used by the AI rich editor).
 pub(super) fn plain_text_of_raw(r: &tl::types::RichMessage) -> String {
@@ -80,23 +81,36 @@ pub(super) fn document(id: i64, caption: &tl::enums::PageCaption, media: &PageMe
 
 /// The plain text of the layout, for previews, search and quotes when the message has no text.
 pub fn plain_text(page: &IvPage) -> String {
+    fn push_text(t: &IvText, out: &mut Vec<String>) {
+        let clean = t.text.replace('\u{FFFC}', "");
+        if !clean.trim().is_empty() {
+            out.push(clean);
+        }
+    }
     fn walk(blocks: &[IvBlock], out: &mut Vec<String>) {
         for b in blocks {
-            let t: Option<&IvText> = match b {
-                IvBlock::Title(t) | IvBlock::Subtitle(t) | IvBlock::Kicker(t) | IvBlock::Header(t) | IvBlock::Subheader(t) | IvBlock::Paragraph(t) | IvBlock::Footer(t) => Some(t),
-                IvBlock::Blockquote { text, .. } | IvBlock::Pullquote { text, .. } => Some(text),
-                IvBlock::Preformatted(code) => {
-                    out.push(code.clone());
-                    None
+            match b {
+                IvBlock::Title(t) | IvBlock::Subtitle(t) | IvBlock::Kicker(t) | IvBlock::Header(t) | IvBlock::Subheader(t) | IvBlock::Paragraph(t) | IvBlock::Footer(t) => push_text(t, out),
+                IvBlock::Blockquote { text, .. } | IvBlock::Pullquote { text, .. } => push_text(text, out),
+                IvBlock::Preformatted(code) => out.push(code.clone()),
+                IvBlock::List(items) => items.iter().for_each(|(_, b)| walk(b, out)),
+                IvBlock::Table { title, rows, .. } => {
+                    push_text(title, out);
+                    for row in rows {
+                        let line = row
+                            .iter()
+                            .map(|c| c.text.text.replace('\u{FFFC}', ""))
+                            .filter(|s| !s.trim().is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        if !line.is_empty() {
+                            out.push(line);
+                        }
+                    }
                 }
-                IvBlock::List(items) => {
-                    items.iter().for_each(|(_, b)| walk(b, out));
-                    None
-                }
-                _ => None,
-            };
-            if let Some(t) = t.filter(|t| !t.is_empty()) {
-                out.push(t.text.clone());
+                IvBlock::Map { caption, .. } => push_text(caption, out),
+                IvBlock::Channel { title, .. } if !title.trim().is_empty() => out.push(title.clone()),
+                _ => {}
             }
         }
     }
@@ -105,22 +119,119 @@ pub fn plain_text(page: &IvPage) -> String {
     out.join("\n")
 }
 
-/// What a reply quotes: its plain text, or the text of its rich quote.
-pub(super) fn quote_of_header(h: &tl::types::MessageReplyHeader) -> Option<String> {
-    let plain = h.quote_text.clone().filter(|t| !t.is_empty());
-    plain.or_else(|| {
-        let parts: Vec<String> = h.quote_rich.as_ref()?.iter().map(|t| instant_view::rich(t).text).collect();
-        Some(parts.join("\n"))
-    })
+/// What a reply quotes (text and formatting spans): prefers `quote_rich`, else `quote_text` + `quote_entities`.
+pub(super) fn quote_of_header(h: &tl::types::MessageReplyHeader) -> Option<(String, Vec<Span>)> {
+    if let Some(parts) = h.quote_rich.as_ref().filter(|p| !p.is_empty()) {
+        let mut text = String::new();
+        let mut spans = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            if i > 0 {
+                text.push('\n');
+            }
+            let shift = text.len();
+            let rich = instant_view::rich(part);
+            text.push_str(&rich.text);
+            spans.extend(rich.spans.into_iter().map(|s| Span { start: s.start + shift, end: s.end + shift, ..s }));
+        }
+        return (!text.is_empty()).then_some((text, spans));
+    }
+    let plain = h.quote_text.clone().filter(|t| !t.is_empty())?;
+    let spans = h
+        .quote_entities
+        .as_deref()
+        .map(|ents| format::from_entities(&plain, ents, 0))
+        .unwrap_or_default();
+    Some((plain, spans))
+}
+
+/// Builds a single `RichText` line from `text` and its byte-offset `spans`.
+fn rich_line(text: &str, spans: &[Span]) -> tl::enums::RichText {
+    if text.is_empty() {
+        return tl::types::TextPlain { text: String::new() }.into();
+    }
+    if spans.is_empty() {
+        return tl::types::TextPlain { text: text.to_owned() }.into();
+    }
+    let mut cuts = vec![0, text.len()];
+    for s in spans {
+        let a = s.start.min(text.len());
+        let b = s.end.min(text.len());
+        if text.is_char_boundary(a) {
+            cuts.push(a);
+        }
+        if text.is_char_boundary(b) {
+            cuts.push(b);
+        }
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut parts = Vec::new();
+    for w in cuts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a >= b {
+            continue;
+        }
+        let slice = &text[a..b];
+        let covering = |st: Style| spans.iter().any(|s| s.style == st && s.start <= a && s.end >= b);
+        let emoji = spans.iter().find(|s| s.style == Style::CustomEmoji && s.start <= a && s.end >= b).and_then(Span::emoji_id);
+        let mut node: tl::enums::RichText = match emoji {
+            Some(document_id) => tl::types::TextCustomEmoji { document_id, alt: slice.to_owned() }.into(),
+            None => tl::types::TextPlain { text: slice.to_owned() }.into(),
+        };
+        if covering(Style::Code) || covering(Style::Pre) {
+            node = tl::types::TextFixed { text: node }.into();
+        }
+        if covering(Style::Bold) {
+            node = tl::types::TextBold { text: node }.into();
+        }
+        if covering(Style::Italic) {
+            node = tl::types::TextItalic { text: node }.into();
+        }
+        if covering(Style::Underline) {
+            node = tl::types::TextUnderline { text: node }.into();
+        }
+        if covering(Style::Strike) {
+            node = tl::types::TextStrike { text: node }.into();
+        }
+        if covering(Style::Spoiler) {
+            node = tl::types::TextSpoiler { text: node }.into();
+        }
+        if let Some(url) = spans
+            .iter()
+            .find(|s| s.style == Style::Link && s.start <= a && s.end >= b)
+            .and_then(|s| s.target.clone())
+        {
+            node = tl::types::TextUrl { text: node, url, webpage_id: 0 }.into();
+        }
+        parts.push(node);
+    }
+    match parts.len() {
+        0 => tl::types::TextPlain { text: text.to_owned() }.into(),
+        1 => parts.remove(0),
+        _ => tl::types::TextConcat { texts: parts }.into(),
+    }
 }
 
 /// The quote as rich text: the API wants `quote_rich` for replies to rich messages.
 pub(super) fn quote_rich(q: &Quote) -> Vec<tl::enums::RichText> {
-    vec![tl::types::TextPlain { text: q.text.clone() }.into()]
+    let mut out = Vec::new();
+    let mut start = 0;
+    for line in q.text.split('\n') {
+        let end = start + line.len();
+        let line_spans: Vec<Span> = q
+            .spans
+            .iter()
+            .filter(|s| s.start < end && s.end > start)
+            .map(|s| Span { start: s.start.max(start) - start, end: s.end.min(end) - start, ..s.clone() })
+            .collect();
+        out.push(rich_line(line, &line_spans));
+        start = end + 1;
+    }
+    out
 }
 
 /// Document `doc` of rich message `id`, fetched fresh.
-async fn fetch_doc(client: &Client, r: PeerRef, id: i32, doc: i64) -> Result<tl::enums::Document, String> {
+pub(super) async fn fetch_doc(client: &Client, r: PeerRef, id: i32, doc: i64) -> Result<tl::enums::Document, String> {
     use tl::enums::messages::Messages as M;
     let answer = client.invoke(&tl::functions::messages::GetRichMessage { peer: r.into(), id }).await.map_err(|e| lf!("Не вдалося завантажити файл: {e}", "Could not load the file: {e}"))?;
     let list = match answer {
@@ -202,5 +313,88 @@ mod tests {
         let Some(IvBlock::Buttons(row)) = buttons(&tl::types::PageBlockButtonRow { align_left: false, align_center: false, align_right: false, buttons: vec![url, pay] }) else { panic!("no row") };
         assert_eq!(row[0].action, ButtonAction::Url("https://example.org".into()));
         assert_eq!(row[1].action, ButtonAction::Other);
+    }
+
+    #[test]
+    fn quote_rich_preserves_formatting_and_lines() {
+        let text = "Hello bold link 💎\nLine strike code".to_owned();
+        let span = |part: &str, style: Style, target: Option<&str>| {
+            let start = text.find(part).unwrap();
+            Span { start, end: start + part.len(), style, target: target.map(str::to_owned) }
+        };
+        let q = Quote {
+            spans: vec![
+                span("bold link", Style::Bold, None),
+                span("link", Style::Link, Some("https://example.org")),
+                span("💎", Style::CustomEmoji, Some("9001")),
+                span("strike", Style::Strike, None),
+                span("code", Style::Code, None),
+            ],
+            text,
+            offset: 0,
+            rich: true,
+        };
+        let built = quote_rich(&q);
+        assert_eq!(built.len(), 2);
+        let h = tl::types::MessageReplyHeader {
+            reply_to_scheduled: false,
+            forum_topic: false,
+            quote: true,
+            reply_to_ephemeral: false,
+            reply_to_msg_id: Some(1),
+            reply_to_peer_id: None,
+            reply_from: None,
+            reply_media: None,
+            reply_to_top_id: None,
+            quote_text: None,
+            quote_entities: None,
+            quote_offset: Some(0),
+            todo_item_id: None,
+            poll_option: None,
+            quote_rich: Some(built),
+        };
+        let (back, spans) = quote_of_header(&h).unwrap();
+        assert_eq!(back, q.text);
+        let has = |part: &str, style: Style, target: Option<&str>| {
+            spans.iter().any(|s| s.style == style && &back[s.start..s.end] == part && s.target.as_deref() == target)
+        };
+        assert!(has("bold ", Style::Bold, None));
+        assert!(has("link", Style::Bold, None));
+        assert!(has("link", Style::Link, Some("https://example.org")));
+        assert!(has("💎", Style::CustomEmoji, Some("9001")));
+        assert!(has("strike", Style::Strike, None));
+        assert!(has("code", Style::Code, None));
+    }
+
+    #[test]
+    fn quote_rich_overlapping_styles_and_plain_text_strips_placeholders() {
+        let q = Quote {
+            text: "abcdef".into(),
+            offset: 0,
+            spans: vec![
+                Span { start: 0, end: 4, style: Style::Bold, target: None },
+                Span { start: 2, end: 6, style: Style::Italic, target: None },
+                Span { start: 0, end: 2, style: Style::Underline, target: None },
+                Span { start: 4, end: 6, style: Style::Spoiler, target: None },
+            ],
+            rich: true,
+        };
+        let built = quote_rich(&q);
+        assert_eq!(built.len(), 1);
+        let back = instant_view::rich(&built[0]);
+        assert_eq!(back.text, "abcdef");
+        assert!(back.spans.iter().any(|s| s.style == Style::Bold && &back.text[s.start..s.end] == "cd"));
+        assert!(back.spans.iter().any(|s| s.style == Style::Italic && &back.text[s.start..s.end] == "cd"));
+        assert!(back.spans.iter().any(|s| s.style == Style::Underline && &back.text[s.start..s.end] == "ab"));
+        assert!(back.spans.iter().any(|s| s.style == Style::Spoiler && &back.text[s.start..s.end] == "ef"));
+
+        let page = IvPage {
+            blocks: vec![
+                IvBlock::Paragraph(IvText { text: "A\u{FFFC}B".into(), spans: Vec::new(), images: Vec::new() }),
+                IvBlock::Channel { id: 10, title: "Rust UA".into(), username: None, participants: None },
+            ],
+            ..IvPage::default()
+        };
+        assert_eq!(plain_text(&page), "AB\nRust UA");
     }
 }

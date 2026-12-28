@@ -284,15 +284,22 @@ impl App {
         let now = std::time::Instant::now();
         let dt = self.music.last_tick.replace(now).map_or(0.0, |t| now.duration_since(t).as_secs_f64().min(1.0));
         let player = &self.playback.player;
-        // A rich message's track has no message of its own to report it by.
-        if self.music.voice || self.music.reported || id <= rich_message::TRACK_BASE || !player.is(peer, id) || !player.playing() {
+        if self.music.voice || self.music.reported || !player.is(peer, id) || !player.playing() {
             return;
         }
+        let rich = if id <= rich_message::TRACK_BASE {
+            match self.rich_track_ref(peer, id) {
+                Some(r) => Some(r),
+                None => return,
+            }
+        } else {
+            None
+        };
         self.music.listened += dt * player.speed as f64;
         let need = self.music.track(id).map_or(LISTEN_AFTER, |t| t.info.duration.min(LISTEN_AFTER)).max(1.0);
         if self.music.listened >= need - 0.3 {
             self.music.reported = true;
-            self.send(Cmd::ReportMusicListen { peer, id, secs: self.music.listened.round() as i32 });
+            self.send(Cmd::ReportMusicListen { peer, id, secs: self.music.listened.round() as i32, rich });
         } else {
             self.ctx.request_repaint_after(Duration::from_millis(500));
         }
@@ -303,16 +310,26 @@ impl App {
         m.media.as_ref().is_some_and(|i| i.kind == MediaKind::Audio && i.doc != 0 && self.music.mine.contains(&i.doc))
     }
 
+    /// Adds a rich message track to our profile music, or removes it if already saved.
+    pub(super) fn rich_save_music(&mut self, peer: PeerId, msg_id: i32, doc: i64) {
+        if doc == 0 {
+            return;
+        }
+        let unsave = self.music.mine.contains(&doc);
+        self.send(Cmd::SaveMusic { peer, id: 0, unsave, rich: Some((msg_id, doc)) });
+    }
+
     /// Adds a track to our profile music, or removes it if it is there.
     pub(super) fn music_save(&mut self, peer: PeerId, id: i32) {
-        // The server finds the file by its message, which a rich message's track doesn't have.
         if id <= rich_message::TRACK_BASE {
-            self.toast = Some((l!("Цей трек не можна додати до профілю", "This track can't be added to your profile").into(), 0.0, true));
+            if let Some((msg_id, doc)) = self.rich_track_ref(peer, id) {
+                self.rich_save_music(peer, msg_id, doc);
+            }
             return;
         }
         let doc = if id > 0 { self.find(peer, id).and_then(|m| m.media.as_ref()).map(|i| i.doc) } else { self.music.track(id).map(|t| t.info.doc) };
         let unsave = doc.is_some_and(|d| d != 0 && self.music.mine.contains(&d));
-        self.send(Cmd::SaveMusic { peer, id, unsave });
+        self.send(Cmd::SaveMusic { peer, id, unsave, rich: None });
     }
 
     /// Room the bar takes under the chat header.

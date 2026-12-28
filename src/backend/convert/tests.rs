@@ -664,13 +664,41 @@ fn reply_header(msg_id: i32, top: Option<i32>, forum: bool) -> tl::types::Messag
 fn replies_quotes_and_replies_to_other_chats() {
     let names = names();
     let quoted = tl::types::Message {
-        reply_to: Some(tl::types::MessageReplyHeader { quote: true, quote_text: Some("саме це".into()), quote_offset: Some(4), ..reply_header(40, None, false) }.into()),
+        reply_to: Some(
+            tl::types::MessageReplyHeader {
+                quote: true,
+                quote_text: Some("саме це".into()),
+                quote_entities: Some(vec![tl::types::MessageEntityBold { offset: 0, length: 4 }.into()]),
+                quote_offset: Some(4),
+                ..reply_header(40, None, false)
+            }
+            .into(),
+        ),
         ..message(15, peer_user(OLENA), None, "Так")
     };
     let m = convert(&deliver(quoted), &names);
     assert_eq!(m.reply_to, Some(40));
     assert_eq!(m.reply_quote.as_deref(), Some("саме це"));
+    assert_eq!(m.reply_quote_spans.len(), 1);
+    assert_eq!(m.reply_quote_spans[0].style, crate::format::Style::Bold);
+    assert_eq!(&m.reply_quote.as_deref().unwrap()[m.reply_quote_spans[0].start..m.reply_quote_spans[0].end], "саме");
     assert_eq!(m.reply_elsewhere, None);
+
+    let rich_quoted = tl::types::Message {
+        reply_to: Some(
+            tl::types::MessageReplyHeader {
+                quote: true,
+                quote_rich: Some(vec![tl::types::TextItalic { text: tl::types::TextPlain { text: "rich quote".into() }.into() }.into()]),
+                ..reply_header(41, None, false)
+            }
+            .into(),
+        ),
+        ..message(17, peer_user(OLENA), None, "Ок")
+    };
+    let m = convert(&deliver(rich_quoted), &names);
+    assert_eq!(m.reply_quote.as_deref(), Some("rich quote"));
+    assert_eq!(m.reply_quote_spans.len(), 1);
+    assert_eq!(m.reply_quote_spans[0].style, crate::format::Style::Italic);
 
     let elsewhere = tl::types::Message {
         reply_to: Some(tl::types::MessageReplyHeader { reply_to_peer_id: Some(peer_channel(NEWS)), ..reply_header(77, None, false) }.into()),

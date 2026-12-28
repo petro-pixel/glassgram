@@ -30,7 +30,7 @@ pub(super) fn message_menu(ui: &mut Ui, m: &Msg, chat: Option<&ChatInfo>, saved:
     if !protected && !m.text.is_empty() && glass::menu_button(ui, Icon::Copy, l!("Копіювати текст", "Copy text")).clicked() {
         *action = Some(Action::Copy(m.text.clone()));
     }
-    if !m.out && m.id > 0 && !m.text.is_empty() && glass::menu_button(ui, Icon::Translate, l!("Перекласти", "Translate")).clicked() {
+    if !m.out && m.id > 0 && (!m.text.is_empty() || m.rich_page.is_some()) && glass::menu_button(ui, Icon::Translate, l!("Перекласти", "Translate")).clicked() {
         *action = Some(Action::Translate(m.id));
     }
     if let Some(c) = chat {
@@ -668,13 +668,22 @@ pub(super) fn bubble(
     let sender = (show_sender && (!m.out || m.as_channel) && !m.sender.is_empty())
         .then(|| elided(ui, &m.sender, 13.0, name_color, text_w - rank_w));
     let (quote_accent, quote_text) = if m.out { (ink(), rgba(ink(), 200)) } else { (glass::chat_accent(), ink_dim()) };
+    let flat_quote = m.reply_quote.as_ref().map(|q| q.replace('\n', " "));
     // In incoming bubbles the quote takes the replied author's colour, as in Telegram.
     let reply = reply.map(|(who, what, color, pattern)| {
         let tones = match color.filter(|_| !m.out) {
             Some(c) => glass::peer_stripe(c),
             None => vec![quote_accent],
         };
-        (elided(ui, &who, 12.5, tones[0], text_w - 12.0), elided(ui, &what, 13.0, quote_text, text_w - 12.0), tones, pattern)
+        let rich_quote = (!m.reply_quote_spans.is_empty() && flat_quote.as_deref() == Some(what.as_str())).then(|| what.clone());
+        let quoted = if rich_quote.is_some() {
+            let mut job = format::layout(&what, &m.reply_quote_spans, 13.0, quote_text, link, text_w - 12.0, revealed);
+            job.wrap = TextWrapping { max_rows: 1, break_anywhere: true, overflow_character: Some('…'), max_width: text_w - 12.0 };
+            custom_emoji::galley(&p, job, &m.reply_quote_spans, revealed)
+        } else {
+            elided(ui, &what, 13.0, quote_text, text_w - 12.0)
+        };
+        (elided(ui, &who, 12.5, tones[0], text_w - 12.0), quoted, tones, pattern, rich_quote)
     });
     let fwd = m.forwarded.as_ref().map(|from| elided(ui, &lf!("Переслано від {from}", "Forwarded from {from}"), 12.5, quote_accent, text_w));
 
@@ -823,13 +832,17 @@ pub(super) fn bubble(
         }
         cursor.y += h + 2.0;
     }
-    if let Some((a, b, tones, pattern)) = reply {
+    if let Some((a, b, tones, pattern, rich_quote)) = reply {
         let r = Rect::from_min_size(cursor, vec2(block.x, REPLY_H));
         p.rect_filled(r, 8.0, if m.out { glass::veil(16) } else { glass::rgba(tones[0], 26) });
         namecolor::quote_pattern(&p, r, pattern, tones[0]);
         glass::stripe(&p, Rect::from_min_size(r.min, vec2(3.0, REPLY_H)), &tones);
         p.galley(r.min + vec2(10.0, 4.0), a, tones[0]);
-        p.galley(r.min + vec2(10.0, 21.0), b, quote_text);
+        let qpos = r.min + vec2(10.0, 21.0);
+        p.galley(qpos, b.clone(), quote_text);
+        if let Some(raw) = rich_quote {
+            custom_emoji::paint(&p, &b, qpos, &raw, &m.reply_quote_spans, revealed);
+        }
         cursor.y += REPLY_H + 4.0;
     }
     let mut file_rect = None;

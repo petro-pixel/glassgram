@@ -3,7 +3,7 @@
 //! the header for chats in another language, translations in place of the text (Premium).
 
 use super::*;
-use crate::backend::{TRANSLATE_BATCH, TRANSLATE_CHARS};
+use crate::backend::{IvPage, TRANSLATE_BATCH, TRANSLATE_CHARS, rich_plain_text};
 
 mod detect;
 
@@ -24,20 +24,31 @@ pub(super) const LANGS: [(&str, &str); 8] = [
     ("pt", "Português"),
 ];
 
+enum TranslateResult {
+    Text(String, Vec<format::Span>),
+    Rich(IvPage),
+}
+
 pub(super) struct TranslateView {
     peer: PeerId,
     id: i32,
     to: String,
+    rich: bool,
     /// `None` — waiting for the server.
-    result: Option<Result<(String, Vec<format::Span>), String>>,
+    result: Option<Result<TranslateResult, String>>,
 }
 
 impl App {
     pub(super) fn open_translate(&mut self, peer: PeerId, id: i32) {
         // The last chosen language, or the interface language.
         let to = self.translate_to.clone().unwrap_or_else(|| self.settings.lang.shown_code());
-        self.translate = Some(TranslateView { peer, id, to: to.clone(), result: None });
-        self.send(Cmd::Translate { peer, id, to });
+        let rich = self.find(peer, id).is_some_and(|m| m.rich_page.is_some());
+        self.translate = Some(TranslateView { peer, id, to: to.clone(), rich, result: None });
+        if rich {
+            self.send(Cmd::TranslateRich { peer, ids: vec![id], to });
+        } else {
+            self.send(Cmd::Translate { peer, id, to });
+        }
     }
 
     pub(super) fn translated(&mut self, peer: PeerId, id: i32, to: String, result: Result<(String, Vec<format::Span>), String>) {
@@ -45,8 +56,41 @@ impl App {
             && t.peer == peer
             && t.id == id
             && t.to == to
+            && !t.rich
         {
-            t.result = Some(result);
+            t.result = Some(result.map(|(text, spans)| TranslateResult::Text(text, spans)));
+        }
+    }
+
+    pub(super) fn translated_rich(&mut self, peer: PeerId, ids: Vec<i32>, to: String, result: Result<Vec<(i32, IvPage)>, String>) {
+        let mut handled_dialog = false;
+        if let Some(t) = &mut self.translate
+            && t.peer == peer
+            && t.to == to
+            && t.rich
+            && ids.contains(&t.id)
+        {
+            handled_dialog = true;
+            t.result = Some(match &result {
+                Ok(list) => list
+                    .iter()
+                    .find(|(id, _)| *id == t.id)
+                    .map(|(_, page)| TranslateResult::Rich(page.clone()))
+                    .ok_or_else(|| l!("Сервер не повернув переклад", "The server returned no translation").to_owned()),
+                Err(e) => Err(e.clone()),
+            });
+        }
+        let Some(state) = self.chat_translate.chats.get_mut(&peer).filter(|s| s.to == to) else { return };
+        match result {
+            Ok(list) => state.rich_pages.extend(list),
+            Err(e) if state.on && !handled_dialog => {
+                state.on = false;
+                for id in ids {
+                    state.asked.remove(&id);
+                }
+                self.toast = Some((e, 0.0, true));
+            }
+            Err(_) => {}
         }
     }
 
@@ -56,10 +100,11 @@ impl App {
             self.translate = None;
             return;
         }
-        let (id, to) = (t.id, t.to.clone());
+        let (id, to, rich) = (t.id, t.to.clone(), t.rich);
         let original = self.find(peer, id).map(|m| (m.text.clone(), m.spans.clone()));
         let protected = self.protected(peer, &[id]);
-        let panel = Rect::from_center_size(rect.center(), vec2(rect.width().min(440.0), (rect.height() - 100.0).min(520.0)));
+        let max_w = if rich { 560.0 } else { 440.0 };
+        let panel = Rect::from_center_size(rect.center(), vec2(rect.width().min(max_w), (rect.height() - 100.0).min(560.0)));
         glass::glass(ui.painter(), panel, Glass::panel(24.0).with_shadow());
         let p = ui.painter().clone();
         p.text(pos2(panel.left() + 18.0, panel.top() + 26.0), Align2::LEFT_CENTER, l!("Переклад", "Translation"), FontId::proportional(16.0), ink());
@@ -72,6 +117,7 @@ impl App {
         let inner = panel.shrink2(vec2(18.0, 0.0));
         let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(pos2(inner.left(), panel.top() + 52.0), pos2(inner.right(), panel.bottom() - 60.0))));
         let mut pick = None;
+        let mut open_url = None;
         egui::ScrollArea::vertical().id_salt("translate").auto_shrink(false).show(&mut child, |ui| {
             let w = ui.available_width();
             if let Some((text, spans)) = &original {
@@ -96,9 +142,12 @@ impl App {
                     ui.add_space(12.0);
                     ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(ink())));
                 }
-                Some(Ok((text, spans))) => {
+                Some(Ok(TranslateResult::Text(text, spans))) => {
                     let job = format::layout(text, spans, glass::msg_font(), ink(), glass::link(false), w, true);
                     ui.label(job);
+                }
+                Some(Ok(TranslateResult::Rich(page))) => {
+                    open_url = instant_view::render_blocks(ui, &self.textures, &page.blocks);
                 }
                 Some(Err(e)) => {
                     ui.label(egui::RichText::new(e).size(14.0).color(glass::danger()));
@@ -106,7 +155,10 @@ impl App {
             }
         });
 
-        let done = self.translate.as_ref().and_then(|t| t.result.as_ref()).and_then(|r| r.as_ref().ok()).map(|(text, _)| text.clone());
+        let done = self.translate.as_ref().and_then(|t| t.result.as_ref()).and_then(|r| r.as_ref().ok()).map(|r| match r {
+            TranslateResult::Text(text, _) => text.clone(),
+            TranslateResult::Rich(page) => rich_plain_text(page),
+        });
         let b = Rect::from_min_max(pos2(inner.left(), panel.bottom() - 52.0), pos2(inner.right(), panel.bottom() - 14.0));
         if !protected && glass::button(ui, b, "tr-copy", l!("Копіювати переклад", "Copy translation"), false, done.is_some()).clicked() {
             if let Some(text) = done {
@@ -114,10 +166,17 @@ impl App {
                 self.toast = Some((l!("Скопійовано", "Copied").into(), 0.0, false));
             }
         }
+        if let Some(url) = open_url {
+            self.open_link(&url);
+        }
         if let Some(code) = pick {
             self.translate_to = Some(code.clone());
-            self.translate = Some(TranslateView { peer, id, to: code.clone(), result: None });
-            self.send(Cmd::Translate { peer, id, to: code });
+            self.translate = Some(TranslateView { peer, id, to: code.clone(), rich, result: None });
+            if rich {
+                self.send(Cmd::TranslateRich { peer, ids: vec![id], to: code });
+            } else {
+                self.send(Cmd::Translate { peer, id, to: code });
+            }
         }
     }
 }
@@ -160,13 +219,14 @@ struct ChatState {
     /// Shown in place of the originals right now.
     on: bool,
     texts: HashMap<i32, (String, Vec<format::Span>)>,
+    rich_pages: HashMap<i32, IvPage>,
     /// Asked already (answered, waiting or failed): never asked twice.
     asked: HashSet<i32>,
 }
 
 impl ChatState {
     fn new(to: String) -> Self {
-        Self { to, on: false, texts: HashMap::new(), asked: HashSet::new() }
+        Self { to, on: false, texts: HashMap::new(), rich_pages: HashMap::new(), asked: HashSet::new() }
     }
 }
 
@@ -258,9 +318,12 @@ impl App {
         }
     }
 
-    /// `m` with its translation in place of the text, when its chat is being translated and it has one.
+    /// `m` with its translation in place of the text (or rich layout), when its chat is being translated.
     pub(super) fn translated_msg(&self, peer: PeerId, m: &Msg) -> Option<Msg> {
         let state = self.chat_translate.chats.get(&peer).filter(|s| s.on)?;
+        if let Some(page) = state.rich_pages.get(&m.id) {
+            return Some(Msg { rich_page: Some(Box::new(page.clone())), ..m.clone() });
+        }
         let (text, spans) = state.texts.get(&m.id)?;
         Some(Msg { text: text.clone(), spans: spans.clone(), ..m.clone() })
     }
@@ -278,7 +341,7 @@ impl App {
         }
     }
 
-    /// Sends what this frame's messages wanted, in batches the server takes.
+    /// Sends what this frame's messages wanted, batching plain and rich messages separately.
     pub(super) fn translate_wanted(&mut self, peer: PeerId) {
         let mut wanted = std::mem::take(&mut *self.chat_translate.wanted.borrow_mut());
         let Some(state) = self.chat_translate.chats.get_mut(&peer).filter(|s| s.on) else { return };
@@ -289,25 +352,42 @@ impl App {
             return;
         }
         let list = self.history.get(&peer);
-        let len = |id: i32| list.and_then(|l| l.iter().find(|m| m.id == id)).map_or(0, |m| m.text.len());
-        let mut batches = vec![Vec::new()];
-        let mut chars = 0;
+        let msg = |id: i32| list.and_then(|l| l.iter().find(|m| m.id == id));
+        let mut plain_ids = Vec::new();
+        let mut rich_ids = Vec::new();
         for id in wanted {
-            let n = len(id);
-            let full = batches.last().is_some_and(|b: &Vec<i32>| !b.is_empty() && (b.len() == TRANSLATE_BATCH || chars + n > TRANSLATE_CHARS));
-            if full {
-                batches.push(Vec::new());
-                chars = 0;
-            }
             state.asked.insert(id);
-            if let Some(b) = batches.last_mut() {
-                b.push(id);
+            if msg(id).is_some_and(|m| m.rich_page.is_some()) {
+                rich_ids.push(id);
+            } else {
+                plain_ids.push(id);
             }
-            chars += n;
         }
         let to = state.to.clone();
-        for ids in batches {
+        let batch = |ids: Vec<i32>| {
+            let mut batches = vec![Vec::new()];
+            let mut chars = 0;
+            for id in ids {
+                let n = msg(id).map_or(0, |m| m.text.len());
+                let full = batches.last().is_some_and(|b: &Vec<i32>| !b.is_empty() && (b.len() == TRANSLATE_BATCH || chars + n > TRANSLATE_CHARS));
+                if full {
+                    batches.push(Vec::new());
+                    chars = 0;
+                }
+                if let Some(b) = batches.last_mut() {
+                    b.push(id);
+                }
+                chars += n;
+            }
+            batches.into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>()
+        };
+        let plain_batches = batch(plain_ids);
+        let rich_batches = batch(rich_ids);
+        for ids in plain_batches {
             self.send(Cmd::TranslateMany { peer, ids, to: to.clone() });
+        }
+        for ids in rich_batches {
+            self.send(Cmd::TranslateRich { peer, ids, to: to.clone() });
         }
     }
 

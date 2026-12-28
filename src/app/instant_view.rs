@@ -35,7 +35,18 @@ enum Click {
     /// A file or a track of a rich message, by document id.
     File(i64),
     Track(i64),
+    SaveMusic(i64),
     Button(IvButton),
+    Channel(i64, Option<String>),
+}
+
+/// Renders Instant View blocks read-only (used by the single-message Translate window).
+pub(super) fn render_blocks(ui: &mut Ui, tex: &textures::Textures, blocks: &[IvBlock]) -> Option<String> {
+    let r = Reader { tex, depth: 0, files: false, track: None, saved: None };
+    match r.blocks(ui, blocks) {
+        Some(Click::Link(url)) => Some(url),
+        _ => None,
+    }
 }
 
 impl App {
@@ -108,7 +119,7 @@ impl App {
                         }
                         Some(Ok(page)) => {
                             let track = self.rich_reader_track(o.peer, o.rich);
-                            let r = Reader { tex: &self.textures, depth: 0, files: o.rich.is_some(), track };
+                            let r = Reader { tex: &self.textures, depth: 0, files: o.rich.is_some(), track, saved: o.rich.map(|_| &self.music.mine) };
                             click = r.blocks(ui, &page.blocks).or(click.take());
                             if let Some(n) = page.views.filter(|n| *n > 0) {
                                 ui.add_space(16.0);
@@ -130,7 +141,9 @@ impl App {
             (Some(Click::Browser), _) => self.open_link(&page_url),
             (Some(Click::File(doc)), Some(msg)) => self.rich_file(peer, msg, doc),
             (Some(Click::Track(doc)), Some(msg)) => self.rich_play(peer, msg, doc),
+            (Some(Click::SaveMusic(doc)), Some(msg)) => self.rich_save_music(peer, msg, doc),
             (Some(Click::Button(b)), msg) => self.rich_button(peer, msg, b),
+            (Some(Click::Channel(id, username)), _) => self.rich_channel(id, username),
             _ => {}
         }
     }
@@ -152,6 +165,8 @@ struct Reader<'a> {
     files: bool,
     /// The rich message's track in the player: (document, playing, loading, progress).
     track: Option<(i64, bool, bool, f32)>,
+    /// Saved profile music document ids (when viewing a rich message).
+    saved: Option<&'a HashSet<i64>>,
 }
 
 impl Reader<'_> {
@@ -170,15 +185,15 @@ impl Reader<'_> {
         match b {
             IvBlock::Kicker(t) => {
                 ui.add_space(8.0);
-                text(ui, t, 12.5, glass::link(false), bold)
+                self.text(ui, t, 12.5, glass::link(false), bold)
             }
             IvBlock::Title(t) => {
                 ui.add_space(8.0);
-                text(ui, t, 24.0, ink(), bold)
+                self.text(ui, t, 24.0, ink(), bold)
             }
             IvBlock::Subtitle(t) => {
                 ui.add_space(8.0);
-                text(ui, t, 17.0, ink_dim(), None)
+                self.text(ui, t, 17.0, ink_dim(), None)
             }
             IvBlock::AuthorDate { author, date } => {
                 ui.add_space(10.0);
@@ -190,23 +205,23 @@ impl Reader<'_> {
                     }
                     line.text.push_str(&when);
                 }
-                text(ui, &line, 12.5, ink_dim(), None)
+                self.text(ui, &line, 12.5, ink_dim(), None)
             }
             IvBlock::Header(t) => {
                 ui.add_space(20.0);
-                text(ui, t, 20.0, ink(), bold)
+                self.text(ui, t, 20.0, ink(), bold)
             }
             IvBlock::Subheader(t) => {
                 ui.add_space(16.0);
-                text(ui, t, 17.0, ink(), bold)
+                self.text(ui, t, 17.0, ink(), bold)
             }
             IvBlock::Paragraph(t) => {
                 ui.add_space(12.0);
-                text(ui, t, 15.0, ink(), None)
+                self.text(ui, t, 15.0, ink(), None)
             }
             IvBlock::Footer(t) => {
                 ui.add_space(12.0);
-                text(ui, t, 12.5, ink_dim(), None)
+                self.text(ui, t, 12.5, ink_dim(), None)
             }
             IvBlock::Preformatted(code) => {
                 ui.add_space(12.0);
@@ -229,8 +244,8 @@ impl Reader<'_> {
             IvBlock::Blockquote { text: t, caption } => {
                 ui.add_space(14.0);
                 quote(ui, |ui| {
-                    let c = text(ui, t, 15.0, ink(), Some(Style::Italic));
-                    caption_line(ui, caption).or(c)
+                    let c = self.text(ui, t, 15.0, ink(), Some(Style::Italic));
+                    caption_line(ui, caption, self.tex).or(c)
                 })
             }
             IvBlock::Pullquote { text: t, caption } => {
@@ -239,8 +254,8 @@ impl Reader<'_> {
                     ui.add_space(24.0);
                     ui.vertical(|ui| {
                         ui.set_width(ui.available_width() - 24.0);
-                        let c = text(ui, t, 17.0, ink(), Some(Style::Italic));
-                        caption_line(ui, caption).or(c)
+                        let c = self.text(ui, t, 17.0, ink(), Some(Style::Italic));
+                        caption_line(ui, caption, self.tex).or(c)
                     })
                     .inner
                 })
@@ -249,17 +264,17 @@ impl Reader<'_> {
             IvBlock::Media { id, size, video, caption, credit, url } => {
                 ui.add_space(14.0);
                 let mut click = self.media(ui, *id, *size, *video, url.as_deref());
-                click = caption_line(ui, caption).or(click);
+                click = caption_line(ui, caption, self.tex).or(click);
                 if !credit.is_empty() {
                     ui.add_space(2.0);
-                    click = text(ui, credit, 11.5, ink_dim(), None).or(click);
+                    click = self.text(ui, credit, 11.5, ink_dim(), None).or(click);
                 }
                 click
             }
             IvBlock::Embed { url, caption } => {
                 ui.add_space(14.0);
                 let click = link_row(ui, url, url, "");
-                caption_line(ui, caption).or(click)
+                caption_line(ui, caption, self.tex).or(click)
             }
             IvBlock::Related { title, articles } => self.related(ui, title, articles),
             IvBlock::Document { id, name, size, caption } => {
@@ -267,19 +282,56 @@ impl Reader<'_> {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
                 let id = *id;
                 let click = (rich_message::file_row(ui, ui.scope_id().with(("iv-file", id)), r, false, name, size) && self.files).then_some(Click::File(id));
-                caption_line(ui, caption).or(click)
+                caption_line(ui, caption, self.tex).or(click)
             }
             IvBlock::Audio { id, info, caption } => {
                 ui.add_space(12.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
                 let state = self.track.filter(|t| t.0 == *id).map(|t| (t.1, t.2, t.3));
-                let click = (rich_message::track_row(ui, ui.scope_id().with(("iv-track", *id)), r, false, info, state) && self.files).then_some(Click::Track(*id));
-                caption_line(ui, caption).or(click)
+                let resp = rich_message::track_row_resp(ui, ui.scope_id().with(("iv-track", *id)), r, false, info, state);
+                let mut click = (resp.clicked() && self.files).then_some(Click::Track(*id));
+                if let Some(mine) = self.saved.filter(|_| self.files && *id != 0) {
+                    let saved = mine.contains(id);
+                    resp.context_menu(|ui| {
+                        let (icon, label) = if saved { (Icon::Trash, l!("Прибрати з профілю", "Remove from profile")) } else { (Icon::Music, l!("Додати до профілю", "Add to profile")) };
+                        if glass::menu_button(ui, icon, label).clicked() {
+                            click = Some(Click::SaveMusic(*id));
+                        }
+                    });
+                }
+                caption_line(ui, caption, self.tex).or(click)
             }
             IvBlock::Buttons(row) => {
                 ui.add_space(12.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
                 rich_message::button_row(ui, ui.scope_id().with("iv-buttons"), r, row).map(Click::Button)
+            }
+            IvBlock::Table { title, rows, bordered, striped, compact } => {
+                ui.add_space(12.0);
+                let mut click = None;
+                if !title.is_empty() {
+                    click = self.text(ui, title, 15.0, ink(), Some(Style::Bold));
+                    ui.add_space(4.0);
+                }
+                let tbl = rich_message::TableLay::build(ui.painter(), rows, *bordered, *striped, *compact, ui.available_width().max(60.0), 1.0, false, true);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), tbl.size().y), Sense::hover());
+                let lookup = |doc: i64| self.tex.get(&ImgKey::Page(doc)).map(|t| t.id());
+                let hit = tbl.draw(ui, 0, ui.scope_id().with("iv-table"), r.min, &lookup, true);
+                match hit {
+                    Some(Action::RichLink(url, _)) => Some(Click::Link(url)),
+                    _ => click,
+                }
+            }
+            IvBlock::Map { lat, lon, zoom, caption } => {
+                ui.add_space(14.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), rich_message::MAP_H), Sense::hover());
+                let click = rich_message::map_card(ui, ui.scope_id().with(("iv-map", lat.to_bits(), lon.to_bits())), r, *lat, *lon, *zoom).map(Click::Link);
+                caption_line(ui, caption, self.tex).or(click)
+            }
+            IvBlock::Channel { id, title, username, participants } => {
+                ui.add_space(14.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), rich_message::CHANNEL_H), Sense::hover());
+                rich_message::channel_card(ui, ui.scope_id().with(("iv-channel", *id)), r, *id, title, username.as_deref(), *participants).then(|| Click::Channel(*id, username.clone()))
             }
         }
     }
@@ -341,7 +393,7 @@ impl Reader<'_> {
     fn related(&self, ui: &mut Ui, title: &IvText, articles: &[IvArticle]) -> Option<Click> {
         ui.add_space(24.0);
         let title = if title.is_empty() { IvText::plain(l!("Схожі статті", "Related articles")) } else { title.clone() };
-        let mut click = text(ui, &title, 17.0, ink(), Some(Style::Bold));
+        let mut click = self.text(ui, &title, 17.0, ink(), Some(Style::Bold));
         ui.add_space(4.0);
         for (i, a) in articles.iter().enumerate() {
             ui.push_id(("rel", i), |ui| {
@@ -352,19 +404,21 @@ impl Reader<'_> {
         }
         click
     }
+
+    fn text(&self, ui: &mut Ui, t: &IvText, size: f32, color: Color32, extra: Option<Style>) -> Option<Click> {
+        text(ui, t, size, color, extra, self.tex)
+    }
 }
 
-/// Rich text with clickable links; `extra` styles the whole block (bold headers, italic quotes).
-fn text(ui: &mut Ui, t: &IvText, size: f32, color: Color32, extra: Option<Style>) -> Option<Click> {
-    let mut spans = t.spans.clone();
-    if let Some(style) = extra {
-        spans.push(Span { start: 0, end: t.text.len(), style, target: None });
-    }
-    let job = format::layout(&t.text, &spans, size, color, glass::link(false), ui.available_width(), true);
-    let g = ui.painter().layout_job(job);
+/// Rich text with custom emoji, inline images and clickable links.
+fn text(ui: &mut Ui, t: &IvText, size: f32, color: Color32, extra: Option<Style>, tex: &textures::Textures) -> Option<Click> {
+    let g = rich_message::layout_iv_text(ui.painter(), t, size, color, glass::link(false), ui.available_width(), extra, true);
     let has_links = t.spans.iter().any(|s| s.style == Style::Link && s.target.is_some());
     let (r, resp) = ui.allocate_exact_size(g.size(), if has_links { Sense::click() } else { Sense::hover() });
-    ui.painter().galley(r.min, g.clone(), color);
+    let p = ui.painter();
+    p.galley(r.min, g.clone(), color);
+    let lookup = |doc: i64| tex.get(&ImgKey::Page(doc)).map(|t| t.id());
+    rich_message::paint_iv_text_overlays(p, &g, r.min, t, &lookup, true);
     let pos = resp.hover_pos().filter(|_| has_links)?;
     let ch = g.cursor_from_pos(pos - r.min).index.0;
     let span = format::span_at(&t.spans, format::char_to_byte(&t.text, ch)).filter(|s| s.style == Style::Link)?;
@@ -374,12 +428,12 @@ fn text(ui: &mut Ui, t: &IvText, size: f32, color: Color32, extra: Option<Style>
     resp.clicked().then_some(Click::Link(target))
 }
 
-fn caption_line(ui: &mut Ui, t: &IvText) -> Option<Click> {
+fn caption_line(ui: &mut Ui, t: &IvText, tex: &textures::Textures) -> Option<Click> {
     if t.is_empty() {
         return None;
     }
     ui.add_space(6.0);
-    text(ui, t, 12.5, ink_dim(), None)
+    text(ui, t, 12.5, ink_dim(), None, tex)
 }
 
 /// A block with the accent bar on the left, as quotes are drawn in bubbles.

@@ -89,17 +89,17 @@ impl Worker {
                     }
                 });
             }
-            Cmd::SaveMusic { peer, id, unsave } => {
-                let doc = self.track_doc(&client, peer, id).await?;
+            Cmd::SaveMusic { peer, id, unsave, rich } => {
+                let doc = self.track_doc(&client, peer, id, rich).await?;
                 let err = |e: grammers_client::InvocationError| lf!("Музика профілю: {e}", "Profile music: {e}");
                 client.invoke(&tl::functions::account::SaveMusic { unsave, id: input_doc(&doc), after_id: None }).await.map_err(err)?;
                 self.out.send(Ev::Notice(if unsave { l!("Прибрано з профілю", "Removed from your profile") } else { l!("Додано до профілю", "Added to your profile") }.into()));
                 let ids = saved_ids(&client).await.map_err(err)?;
                 self.out.send(Ev::SavedMusicIds(ids));
             }
-            Cmd::ReportMusicListen { peer, id, secs } => {
+            Cmd::ReportMusicListen { peer, id, secs, rich } => {
                 // A statistic only: a failure is not worth a toast.
-                match self.track_doc(&client, peer, id).await {
+                match self.track_doc(&client, peer, id, rich).await {
                     Ok(doc) => {
                         let req = tl::functions::messages::ReportMusicListen { id: input_doc(&doc), listened_duration: secs };
                         if let Err(e) = client.invoke(&req).await {
@@ -114,8 +114,15 @@ impl Worker {
         Ok(())
     }
 
-    /// The document of a track: a chat's message, or entry `-1 - id` of the user's profile music.
-    async fn track_doc(&mut self, client: &Client, peer: PeerId, id: i32) -> Result<tl::types::Document, String> {
+    /// The document of a track: a rich message track, a chat's message, or entry `-1 - id` of profile music.
+    async fn track_doc(&mut self, client: &Client, peer: PeerId, id: i32, rich: Option<(i32, i64)>) -> Result<tl::types::Document, String> {
+        if let Some((msg_id, doc_id)) = rich {
+            let r = self.peer_ref(peer)?;
+            return match rich_message::fetch_doc(client, r, msg_id, doc_id).await? {
+                tl::enums::Document::Document(d) => Ok(d),
+                _ => Err(l!("Трек не знайдено", "Track not found").to_owned()),
+            };
+        }
         if id > 0 {
             return self.doc_of(client, DocRef::Msg(peer, id)).await;
         }

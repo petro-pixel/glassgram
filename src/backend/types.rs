@@ -164,6 +164,7 @@ impl Queued {
             day: day(at),
             reply_to: self.reply_to,
             reply_quote: self.quote.as_ref().map(|q| q.text.clone()),
+            reply_quote_spans: self.quote.as_ref().map(|q| q.spans.clone()).unwrap_or_default(),
             reply_elsewhere: self.reply_peer.map(|_| String::new()),
             effect: self.effect,
             // Until it is sent the bubble names what is on its way.
@@ -724,6 +725,9 @@ pub struct Msg {
     /// The part of the replied message this reply quotes.
     #[serde(default)]
     pub reply_quote: Option<String>,
+    /// Formatting spans of `reply_quote` (from `quote_rich` or `quote_entities`).
+    #[serde(default)]
+    pub reply_quote_spans: Vec<Span>,
     /// The replied message is in another chat (its title): `reply_to` is an id there.
     #[serde(default)]
     pub reply_elsewhere: Option<String>,
@@ -843,6 +847,7 @@ impl Msg {
             edited: false,
             reply_to: None,
             reply_quote: None,
+            reply_quote_spans: Vec::new(),
             reply_elsewhere: None,
             mentioned: false,
             reaction_unread: false,

@@ -288,6 +288,10 @@ enum Action {
     RichButton(i32, backend::IvButton),
     /// A link in a rich message's text, and whether its label hides the address.
     RichLink(String, bool),
+    /// Open a channel card inside a rich message or Instant View: (channel id, optional username).
+    RichChannel(i64, Option<String>),
+    /// Add or remove a rich message's track from profile music: (message, document).
+    RichSaveMusic(i32, i64),
     /// Play the message's bot game.
     Game(i32),
     /// "Learn more" about the message's giveaway.
@@ -1335,6 +1339,7 @@ impl App {
             Ev::FactCheckRights { can_edit, limit } => self.on_fact_check_rights(can_edit, limit),
             Ev::InstantView { url, result } => self.on_instant_view(url, result),
             ev @ (Ev::TranslationOffer { .. } | Ev::TranslatedMany { .. }) => self.chat_translate_event(ev),
+            Ev::TranslatedRich { peer, ids, to, result } => self.translated_rich(peer, ids, to, result),
             ev @ (Ev::WebAppOpened(_) | Ev::BotMenuApp { .. } | Ev::WebAppMethodResult { .. } | Ev::BotWriteAccess { .. } | Ev::PhoneShared { .. }) => self.web_app_event(ev),
             ev @ (Ev::AttachBots { .. } | Ev::AttachBotFound { .. } | Ev::AttachBotToggled { .. } | Ev::AttachBotsChanged) => self.attach_bots_event(ev),
             ev @ (Ev::UrlAuthDomains(_) | Ev::UrlAuthAsk(_) | Ev::UrlAuthOpen(_)) => self.url_auth_event(ev),
@@ -1675,7 +1680,7 @@ impl App {
             Action::OpenHidden(url) => self.opening = Some(confirm::Opening::Link(url)),
             Action::Open(target) => self.open_target(peer, target),
             // Handled by `chat_view_action`.
-            Action::RichMessage(_) | Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::GiftCode(_) | Action::FactCheck(_) | Action::GameScores(_) | Action::Widget(_) => {}
+            Action::RichMessage(_) | Action::RichFile(..) | Action::RichTrack(..) | Action::RichButton(..) | Action::RichLink(..) | Action::RichChannel(..) | Action::RichSaveMusic(..) | Action::Pin(..) | Action::Unpin(_) | Action::ReadBy(_) | Action::Translate(_) | Action::Transcribe(_) | Action::RateTranscript(..) | Action::SummaryAs(..) | Action::Summary(_) | Action::Report(_) | Action::StickerSet(_) | Action::FaveSticker(_) | Action::AddToStickerSet(_) | Action::SaveGif(_) | Action::SaveMusic(_) | Action::Effect(_) | Action::InstantView(_) | Action::Game(_) | Action::Giveaway(_) | Action::GiftCode(_) | Action::FactCheck(_) | Action::GameScores(_) | Action::Widget(_) => {}
         }
     }
 

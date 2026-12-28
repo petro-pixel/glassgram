@@ -275,6 +275,10 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         _ => Vec::new(),
     };
     let widget = widgets::of_message(&m.raw);
+    let (reply_quote, reply_quote_spans) = match reply_header(m).filter(|h| h.quote).and_then(rich_message::quote_of_header) {
+        Some((t, s)) if !t.is_empty() => (Some(t), s),
+        _ => (None, Vec::new()),
+    };
     let msg = Msg {
         id: m.id(),
         peer: m.peer_id(),
@@ -288,7 +292,8 @@ pub(super) fn convert(m: &Message, names: &Names) -> Msg {
         day: day(m.date()),
         edited: m.edit_date().is_some(),
         reply_to: m.reply_to_message_id(),
-        reply_quote: reply_header(m).filter(|h| h.quote).and_then(rich_message::quote_of_header).filter(|t| !t.is_empty()),
+        reply_quote,
+        reply_quote_spans,
         // `reply_to_peer_id` is set only for replies to another chat.
         reply_elsewhere: reply_header(m).and_then(|h| h.reply_to_peer_id.as_ref()).map(|p| names.lock().unwrap().get(&PeerId::from(p)).cloned().unwrap_or_default()),
         photo,

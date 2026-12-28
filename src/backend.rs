@@ -60,8 +60,9 @@ use crate::i18n::{l, lf};
 mod chatview;
 mod suggest;
 mod instant_view;
-pub use instant_view::{IvArticle, IvBlock, IvButton, IvPage, IvText};
+pub use instant_view::{IvAlign, IvArticle, IvBlock, IvButton, IvPage, IvTableCell, IvText};
 mod rich_message;
+pub use rich_message::plain_text as rich_plain_text;
 pub use suggest::{BotCmd, CardKind, Mentionable, WebPageInfo};
 mod giveaways;
 mod giftcodes;
@@ -633,10 +634,11 @@ pub enum Cmd {
     /// Which documents are in our own profile music; answered with `Ev::SavedMusicIds`.
     LoadSavedMusicIds,
     /// Adds a track to our profile music, or removes it (`account.saveMusic`); `id` is a message
-    /// of the chat, or `-1 - index` in the user's profile music. Answered with `Ev::SavedMusicIds`.
-    SaveMusic { peer: PeerId, id: i32, unsave: bool },
+    /// of the chat, or `-1 - index` in the user's profile music, or `rich: Some((msg_id, doc_id))`
+    /// for a track inside a rich message. Answered with `Ev::SavedMusicIds`.
+    SaveMusic { peer: PeerId, id: i32, unsave: bool, rich: Option<(i32, i64)> },
     /// A track was listened to for `secs` seconds (`messages.reportMusicListen`); no answer.
-    ReportMusicListen { peer: PeerId, id: i32, secs: i32 },
+    ReportMusicListen { peer: PeerId, id: i32, secs: i32, rich: Option<(i32, i64)> },
     /// Who we can post as in a supergroup or channel; answered with `Ev::SendAs` (nothing for other chats).
     LoadSendAs(PeerId),
     /// Post as `send_as` in this chat from now on (`messages.saveDefaultSendAs`).
@@ -703,6 +705,8 @@ pub enum Cmd {
     LoadTranslationOffer(PeerId),
     /// Translate several messages at once (whole-chat translation), at most `TRANSLATE_BATCH` ids.
     TranslateMany { peer: PeerId, ids: Vec<i32>, to: String },
+    /// Translate rich messages (`messages.translateRichMessage`), answered with `Ev::TranslatedRich`.
+    TranslateRich { peer: PeerId, ids: Vec<i32>, to: String },
     /// Turn the translation bar off (`disabled`) or back on for a chat, for all our devices.
     TogglePeerTranslations { peer: PeerId, disabled: bool },
     /// Find the first message sent at or after `date` (unix time), for the calendar.
@@ -1231,6 +1235,8 @@ pub enum Ev {
     TranslationOffer { peer: PeerId, offered: bool },
     /// Translations of `ids` in order (id, text, spans), or the server's error for the whole batch.
     TranslatedMany { peer: PeerId, ids: Vec<i32>, to: String, result: Result<Vec<(i32, String, Vec<Span>)>, String> },
+    /// Translations of rich messages (`messages.translateRichMessage`).
+    TranslatedRich { peer: PeerId, ids: Vec<i32>, to: String, result: Result<Vec<(i32, IvPage)>, String> },
     /// The message to jump to for a calendar date (`None`: the chat is empty).
     DateFound { peer: PeerId, id: Option<i32> },
     /// Calendar periods with photos and videos: (start of the day, how many).
@@ -1681,7 +1687,7 @@ impl Worker {
             cmd @ Cmd::SetMemberTag { .. } => self.member_tags_cmd(cmd).await,
             cmd @ (Cmd::LoadFactChecks { .. } | Cmd::LoadFactCheckRights | Cmd::EditFactCheck { .. }) => self.factcheck_cmd(cmd).await,
             cmd @ (Cmd::WidgetQuery { .. } | Cmd::WidgetPublicData { .. }) => self.widgets_cmd(cmd).await,
-            cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TogglePeerTranslations { .. }) => self.translate_cmd(cmd).await,
+            cmd @ (Cmd::LoadTranslationOffer(_) | Cmd::TranslateMany { .. } | Cmd::TranslateRich { .. } | Cmd::TogglePeerTranslations { .. }) => self.translate_cmd(cmd).await,
             cmd @ (Cmd::SendPoll { .. } | Cmd::PollVotes { .. } | Cmd::AddPollAnswer { .. } | Cmd::StopPoll { .. }) => self.polls_cmd(cmd).await,
             cmd @ (Cmd::SendTodo { .. } | Cmd::ToggleTodo { .. } | Cmd::AppendTodo { .. }) => self.todo_cmd(cmd).await,
             Cmd::ReloadImages(keys) => {
