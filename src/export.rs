@@ -26,7 +26,7 @@ pub struct Entry {
 }
 
 /// Which files an export writes, as Telegram Desktop's "Format" choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Format {
     /// `messages.html` for reading.
     #[default]
@@ -62,6 +62,17 @@ pub fn write_chat(dir: &Path, title: &str, entries: &[Entry], format: Format) ->
     Ok(())
 }
 
+/// Writes a list of dated media entries (stories, profile pictures) as `<stem>.json` / `<stem>.html`.
+pub fn write_media_list(dir: &Path, stem: &str, title: &str, entries: &[Entry], format: Format) -> Result<(), String> {
+    if format.json() {
+        std::fs::write(dir.join(format!("{stem}.json")), json(title, entries)).map_err(|e| e.to_string())?;
+    }
+    if format.html() {
+        std::fs::write(dir.join(format!("{stem}.html")), html(title, entries)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// A list of records (contacts, sessions, account info) as `<stem>.json` / `<stem>.html`:
 /// every row is (field, value) pairs, the same fields in every row.
 pub fn write_table(dir: &Path, stem: &str, title: &str, rows: &[Vec<(&str, String)>], format: Format) -> Result<(), String> {
@@ -70,34 +81,72 @@ pub fn write_table(dir: &Path, stem: &str, title: &str, rows: &[Vec<(&str, Strin
     }
     if format.html() {
         let mut out = head(title);
-        out.push_str("<table>");
-        if let Some(first) = rows.first() {
-            out.push_str("<tr>");
-            for (f, _) in first {
-                let _ = write!(out, "<th>{}</th>", esc(f));
-            }
-            out.push_str("</tr>\n");
-        }
-        for row in rows {
-            out.push_str("<tr>");
-            for (_, v) in row {
-                let _ = write!(out, "<td>{}</td>", esc(v));
-            }
-            out.push_str("</tr>\n");
-        }
-        out.push_str("</table></body></html>\n");
+        push_table_html(&mut out, rows);
+        out.push_str("</body></html>\n");
         std::fs::write(dir.join(format!("{stem}.html")), out).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-fn table_json(title: &str, rows: &[Vec<(&str, String)>]) -> String {
-    let mut out = format!("{{\n  \"name\": {},\n  \"list\": [\n", json_str(title));
+/// Writes multiple titled record tables into a single `<stem>.json` / `<stem>.html` file.
+pub fn write_sections(dir: &Path, stem: &str, title: &str, sections: &[(&str, &str, &[Vec<(&str, String)>])], format: Format) -> Result<(), String> {
+    if format.json() {
+        let mut out = format!("{{\n  \"name\": {}", json_str(title));
+        for (key, _, rows) in sections {
+            let _ = write!(out, ",\n  {}: ", json_str(key));
+            push_rows_json(&mut out, rows, "  ");
+        }
+        out.push_str("\n}\n");
+        std::fs::write(dir.join(format!("{stem}.json")), out).map_err(|e| e.to_string())?;
+    }
+    if format.html() {
+        let mut out = head(title);
+        for (_, sec_title, rows) in sections {
+            let _ = write!(out, "<h2>{}</h2>\n", esc(sec_title));
+            push_table_html(&mut out, rows);
+        }
+        out.push_str("</body></html>\n");
+        std::fs::write(dir.join(format!("{stem}.html")), out).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn push_table_html(out: &mut String, rows: &[Vec<(&str, String)>]) {
+    out.push_str("<table>");
+    if let Some(first) = rows.first() {
+        out.push_str("<tr>");
+        for (f, _) in first {
+            let _ = write!(out, "<th>{}</th>", esc(f));
+        }
+        out.push_str("</tr>\n");
+    }
+    for row in rows {
+        out.push_str("<tr>");
+        for (_, v) in row {
+            let _ = write!(out, "<td>{}</td>", esc(v));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</table>\n");
+}
+
+fn push_rows_json(out: &mut String, rows: &[Vec<(&str, String)>], indent: &str) {
+    if rows.is_empty() {
+        out.push_str("[]");
+        return;
+    }
+    out.push_str("[\n");
     for (k, row) in rows.iter().enumerate() {
         let fields: Vec<String> = row.iter().map(|(f, v)| format!("{}: {}", json_str(f), json_str(v))).collect();
-        let _ = write!(out, "    {{{}}}{}", fields.join(", "), if k + 1 < rows.len() { ",\n" } else { "\n" });
+        let _ = write!(out, "{indent}  {{{}}}{}", fields.join(", "), if k + 1 < rows.len() { ",\n" } else { "\n" });
     }
-    out.push_str("  ]\n}\n");
+    let _ = write!(out, "{indent}]");
+}
+
+fn table_json(title: &str, rows: &[Vec<(&str, String)>]) -> String {
+    let mut out = format!("{{\n  \"name\": {},\n  \"list\": ", json_str(title));
+    push_rows_json(&mut out, rows, "  ");
+    out.push_str("\n}\n");
     out
 }
 
@@ -245,7 +294,7 @@ fn html(title: &str, entries: &[Entry]) -> String {
             let _ = write!(out, "<div class=\"t\">{}</div>", esc(&e.text));
         }
         match (&e.file, e.media) {
-            (Some(f), _) if f.ends_with(".jpg") => {
+            (Some(f), _) if [".jpg", ".jpeg", ".png", ".webp"].iter().any(|ext| f.ends_with(ext)) => {
                 let _ = write!(out, "<img src=\"{}\" loading=\"lazy\">", esc(f));
             }
             (Some(f), _) => {
@@ -287,6 +336,34 @@ mod tests {
         let rows = vec![vec![("Name", "Олена".to_owned()), ("Phone", "+380".to_owned())], vec![("Name", "\"Q\"".to_owned()), ("Phone", String::new())]];
         let json = super::table_json("Contacts", &rows);
         assert!(json.contains("{\"Name\": \"Олена\", \"Phone\": \"+380\"},\n") && json.contains("\"Name\": \"\\\"Q\\\"\""));
+    }
+
+    #[test]
+    fn writes_media_list_and_sections() {
+        let dir = crate::platform::temp_file("export-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let items = [super::Entry {
+            id: 7,
+            date: "2026-10-22 12:00:00".into(),
+            from: "Demo".into(),
+            text: "Story".into(),
+            reply_to: None,
+            file: Some("stories/files/story_7.jpg".into()),
+            media: None,
+        }];
+        super::write_media_list(&dir, "stories", "Stories", &items, super::Format::Both).unwrap();
+        let sh = std::fs::read_to_string(dir.join("stories.html")).unwrap();
+        let sj = std::fs::read_to_string(dir.join("stories.json")).unwrap();
+        assert!(sh.contains("<img src=\"stories/files/story_7.jpg\"") && sj.contains("\"file\": \"stories/files/story_7.jpg\""));
+
+        let stickers = [vec![("Title", "Pack <1>".to_owned())]];
+        let empty: [Vec<(&str, String)>; 0] = [];
+        super::write_sections(&dir, "misc", "Misc", &[("sticker_sets", "Stickers", &stickers), ("drafts", "Drafts", &empty)], super::Format::Both).unwrap();
+        let mh = std::fs::read_to_string(dir.join("misc.html")).unwrap();
+        let mj = std::fs::read_to_string(dir.join("misc.json")).unwrap();
+        assert!(mh.contains("<h2>Stickers</h2>") && mh.contains("Pack &lt;1&gt;"));
+        assert!(mj.contains("\"sticker_sets\": [") && mj.contains("\"drafts\": []"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! Settings → Advanced → "Export Telegram data", as Telegram Desktop's export box: what to export
-//! (account, contacts, sessions, chats by type, media by type up to a size), the format and the
-//! folder; then progress with a stop button, Telegram's 24-hour wait, or the finished folder.
+//! (account, contacts, sessions, chats by type, left channels, archived stories, profile photos,
+//! misc data, media by type up to a size), the format and the folder; then progress with a stop
+//! button, Telegram's 24-hour wait, resume for interrupted exports, or the finished folder.
 
 use super::*;
-use crate::backend::{TakeoutEv, TakeoutOptions, TakeoutProgress, human_size};
+use crate::backend::{TakeoutEv, TakeoutOptions, TakeoutProgress, TakeoutState, human_size, scan_unfinished_takeout};
 use crate::export::Format;
 
 /// Size limits offered for media other than photos, in MB.
@@ -26,11 +27,17 @@ pub(super) struct Takeout {
     opts: TakeoutOptions,
     /// `None` until the box is first opened.
     stage: Option<Stage>,
+    /// Unfinished export discovered inside `opts.dir`.
+    unfinished: Option<(PathBuf, TakeoutState)>,
 }
 
 impl Takeout {
     fn running(&self) -> bool {
         matches!(self.stage, Some(Stage::Running(_)))
+    }
+
+    fn scan(&mut self) {
+        self.unfinished = scan_unfinished_takeout(&self.opts.dir);
     }
 }
 
@@ -45,13 +52,20 @@ impl App {
             TakeoutEv::Progress(p) => Stage::Running(p),
             TakeoutEv::Delay { until } => Stage::Delay { until },
             TakeoutEv::Done { dir, progress } => {
+                t.unfinished = None;
                 if !t.open {
                     self.toast = Some((l!("Дані експортовано", "Your data is exported").into(), 0.0, false));
                 }
                 Stage::Done { dir, progress }
             }
-            TakeoutEv::Cancelled => Stage::Setup,
-            TakeoutEv::Failed(e) => Stage::Failed(e),
+            TakeoutEv::Cancelled => {
+                t.scan();
+                Stage::Setup
+            }
+            TakeoutEv::Failed(e) => {
+                t.scan();
+                Stage::Failed(e)
+            }
         });
     }
 
@@ -69,7 +83,13 @@ impl App {
             t.open = true;
             if !matches!(t.stage, Some(Stage::Running(_) | Stage::Delay { .. })) {
                 t.stage = Some(Stage::Setup);
+                t.scan();
             }
+        }
+        ui.add_space(6.0);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(280.0), 32.0), Sense::hover());
+        if glass::button(ui, r, "himport-open", l!("Імпортувати історію чату…", "Import chat history…"), false, true).clicked() {
+            self.open_history_import();
         }
     }
 
@@ -89,12 +109,34 @@ impl App {
         let body = Rect::from_min_max(inner.min + vec2(0.0, 34.0), pos2(inner.right(), inner.bottom() - 46.0));
         let mut child = ui.new_child(UiBuilder::new().max_rect(body));
         child.set_clip_rect(body);
+        let mut resume = None;
+        let mut rescan = false;
         if setup {
-            egui::ScrollArea::vertical().id_salt("takeout-setup").auto_shrink(false).show(&mut child, |ui| takeout_setup(ui, &mut self.takeout.opts));
+            let unfinished = self.takeout.unfinished.as_ref().map(|(d, s)| (d.as_path(), s));
+            egui::ScrollArea::vertical().id_salt("takeout-setup").auto_shrink(false).show(&mut child, |ui| {
+                let (picked, dir_changed) = takeout_setup(ui, &mut self.takeout.opts, unfinished);
+                if picked {
+                    resume = self.takeout.unfinished.as_ref().map(|(d, s)| (d.clone(), s.options.clone(), s.progress.clone()));
+                }
+                rescan = dir_changed;
+            });
         } else {
             self.takeout_status(&mut child);
         }
-        let buttons = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 36.0), inner.max);
+        if rescan {
+            self.takeout.scan();
+        }
+        if let Some((dir, mut opts, mut progress)) = resume {
+            opts.resume_dir = Some(dir);
+            progress.step = l!("Відновлення…", "Resuming…").into();
+            self.takeout.stage = Some(Stage::Running(progress));
+            self.send(Cmd::StartTakeout(opts));
+            return;
+        }
+        self.takeout_buttons(ui, Rect::from_min_max(pos2(inner.left(), inner.bottom() - 36.0), inner.max));
+    }
+
+    fn takeout_buttons(&mut self, ui: &mut Ui, buttons: Rect) {
         let half = (buttons.width() - 8.0) / 2.0;
         let left = Rect::from_min_size(buttons.min, vec2(half, buttons.height()));
         let right = Rect::from_min_size(pos2(buttons.right() - half, buttons.top()), vec2(half, buttons.height()));
@@ -102,13 +144,14 @@ impl App {
         let t = &mut self.takeout;
         match &t.stage {
             Some(Stage::Setup) | None => {
-                let ready = t.opts.info || t.opts.contacts || t.opts.sessions || t.opts.any_chats();
+                let ready = t.opts.any_section();
                 if glass::button(ui, left, "takeout-cancel", l!("Скасувати", "Cancel"), false, true).clicked() || esc {
                     t.open = false;
                 }
                 if glass::button(ui, right, "takeout-go", l!("Експортувати", "Export"), true, ready).clicked() && ready {
                     t.stage = Some(Stage::Running(TakeoutProgress { step: l!("Підготовка…", "Preparing…").into(), ..Default::default() }));
-                    let opts = t.opts.clone();
+                    let mut opts = t.opts.clone();
+                    opts.resume_dir = None;
                     self.send(Cmd::StartTakeout(opts));
                 }
             }
@@ -120,6 +163,7 @@ impl App {
                 if glass::button(ui, right, "takeout-stop", l!("Зупинити", "Stop"), false, true).clicked() {
                     t.stage = Some(Stage::Setup);
                     self.send(Cmd::CancelTakeout);
+                    self.takeout.scan();
                 }
             }
             Some(Stage::Done { dir, .. }) => {
@@ -137,6 +181,7 @@ impl App {
                 }
                 if glass::button(ui, right, "takeout-back", l!("Налаштування", "Settings"), false, true).clicked() {
                     t.stage = Some(Stage::Setup);
+                    t.scan();
                 }
             }
         }
@@ -186,7 +231,27 @@ impl App {
 }
 
 /// The choices, in the order of Telegram Desktop's export box.
-fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
+/// Returns `(resume_clicked, dir_changed)`.
+fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions, unfinished: Option<(&std::path::Path, &TakeoutState)>) -> (bool, bool) {
+    let mut resume_clicked = false;
+    let mut dir_changed = false;
+    if let Some((dir, state)) = unfinished {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        ui.label(egui::RichText::new(lf!("Знайдено незавершений експорт: {name}", "Found unfinished export: {name}")).color(ink()).size(13.5));
+        let note = lf!(
+            "Чати: {} з {} · {}",
+            "Chats: {} of {} · {}",
+            state.progress.chats_done,
+            state.progress.chats_total,
+            lp!(state.progress.messages, ["{n} повідомлення", "{n} повідомлення", "{n} повідомлень"], ["{n} message", "{n} messages"])
+        );
+        ui.label(egui::RichText::new(note).color(ink_dim()).size(12.5));
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(260.0), 32.0), Sense::hover());
+        if glass::button(ui, r, "takeout-resume", l!("Продовжити перерваний експорт", "Resume interrupted export"), true, true).clicked() {
+            resume_clicked = true;
+        }
+        ui.add_space(10.0);
+    }
     let check = |ui: &mut Ui, on: &mut bool, label: &str| {
         ui.checkbox(on, egui::RichText::new(label).color(ink()).size(14.0));
     };
@@ -194,6 +259,9 @@ fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
     check(ui, &mut o.info, l!("Інформація про акаунт", "Account information"));
     check(ui, &mut o.contacts, l!("Список контактів", "Contacts list"));
     check(ui, &mut o.sessions, l!("Активні сеанси", "Active sessions"));
+    check(ui, &mut o.stories, l!("Архів історій", "Archived stories"));
+    check(ui, &mut o.profile_photos, l!("Фото профілю", "Profile photos"));
+    check(ui, &mut o.misc, l!("Інші дані (стікери, GIF, чернетки)", "Miscellaneous data (stickers, GIFs, drafts)"));
     ui.add_space(8.0);
     section_title(ui, l!("Чати", "Chat export settings"));
     check(ui, &mut o.personal, l!("Особисті чати", "Personal chats"));
@@ -208,6 +276,7 @@ fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
         });
     }
     check(ui, &mut o.public_channels, l!("Публічні канали", "Public channels"));
+    check(ui, &mut o.left_channels, l!("Покинуті канали", "Left channels"));
     ui.add_space(8.0);
     section_title(ui, l!("Медіа", "Media export settings"));
     check(ui, &mut o.photos, l!("Фото", "Photos"));
@@ -237,6 +306,7 @@ fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
         && let Some(dir) = rfd::FileDialog::new().set_title(l!("Тека для експорту", "Export folder")).set_directory(&o.dir).pick_folder()
     {
         o.dir = dir;
+        dir_changed = true;
     }
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
@@ -250,4 +320,5 @@ fn takeout_setup(ui: &mut Ui, o: &mut TakeoutOptions) {
         }
     });
     ui.label(egui::RichText::new(l!("HTML — для читання, JSON — для програм.", "HTML is human-readable, JSON is machine-readable.")).color(ink_dim()).size(12.5));
+    (resume_clicked, dir_changed)
 }

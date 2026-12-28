@@ -1,23 +1,28 @@
 //! Full account data export, as Telegram Desktop's "Export Telegram data": a takeout session
-//! (`account.initTakeoutSession` with the chosen kinds of data), every request wrapped in
-//! `invokeWithTakeout`, then `account.finishTakeoutSession`. Chats go through the same HTML/JSON
-//! writers as the single-chat export (`export.rs`); media through the client's downloader.
+//! (`account.initTakeoutSession` with the chosen kinds of data), every request and media download
+//! wrapped in `invokeWithTakeout`, then `account.finishTakeoutSession`. State is checkpointed to
+//! `takeout_state.json` after each section and chat so an interrupted export can resume.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use grammers_client::InvocationError;
 use grammers_client::tl::RemoteCall;
+use serde::{Deserialize, Serialize};
 
 use super::*;
 use crate::export::{self, Entry, Format};
 use crate::i18n::lp;
 
-/// Messages per history request, the server's maximum.
+mod sections;
+
+/// Messages/items per paginated request, the server's maximum.
 const PAGE_SIZE: i32 = 100;
+/// Checkpoint file written inside the export folder until completion.
+pub const STATE_FILE: &str = "takeout_state.json";
 
 /// What to export, as the checkboxes of Telegram Desktop's export box.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TakeoutOptions {
     pub info: bool,
     pub contacts: bool,
@@ -30,6 +35,14 @@ pub struct TakeoutOptions {
     pub public_channels: bool,
     /// In public groups, only the messages we sent.
     pub only_my: bool,
+    #[serde(default)]
+    pub left_channels: bool,
+    #[serde(default)]
+    pub stories: bool,
+    #[serde(default)]
+    pub profile_photos: bool,
+    #[serde(default)]
+    pub misc: bool,
     pub photos: bool,
     pub videos: bool,
     /// Voice and round video messages.
@@ -41,6 +54,9 @@ pub struct TakeoutOptions {
     pub format: Format,
     /// The folder the dated export folder goes into.
     pub dir: PathBuf,
+    /// Existing export folder when resuming an interrupted run.
+    #[serde(default)]
+    pub resume_dir: Option<PathBuf>,
 }
 
 impl Default for TakeoutOptions {
@@ -57,6 +73,10 @@ impl Default for TakeoutOptions {
             public_groups: false,
             public_channels: false,
             only_my: true,
+            left_channels: false,
+            stories: false,
+            profile_photos: false,
+            misc: false,
             photos: true,
             videos: false,
             voice: false,
@@ -65,6 +85,7 @@ impl Default for TakeoutOptions {
             max_mb: 8,
             format: Format::Html,
             dir: crate::platform::download_dir(),
+            resume_dir: None,
         }
     }
 }
@@ -76,6 +97,10 @@ impl TakeoutOptions {
 
     pub fn any_chats(&self) -> bool {
         self.personal || self.bots || self.private_groups || self.private_channels || self.public_groups || self.public_channels
+    }
+
+    pub fn any_section(&self) -> bool {
+        self.info || self.contacts || self.sessions || self.any_chats() || self.left_channels || self.stories || self.profile_photos || self.misc
     }
 
     /// Whether a chat of this kind is exported.
@@ -104,15 +129,105 @@ impl TakeoutOptions {
 }
 
 /// How far the export got.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TakeoutProgress {
     /// What is being exported now (a section or a chat name).
+    #[serde(default)]
     pub step: String,
+    #[serde(default)]
     pub chats_done: usize,
+    #[serde(default)]
     pub chats_total: usize,
+    #[serde(default)]
     pub messages: usize,
+    #[serde(default)]
     pub files: usize,
+    #[serde(default)]
     pub bytes: u64,
+}
+
+/// Checkpoint saved to `<dir>/takeout_state.json` after each section and chat.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TakeoutState {
+    #[serde(default)]
+    pub options: TakeoutOptions,
+    #[serde(default)]
+    pub done_sections: Vec<String>,
+    #[serde(default)]
+    pub done_chats: Vec<String>,
+    #[serde(default)]
+    pub index: Vec<(String, String, String)>,
+    #[serde(default)]
+    pub progress: TakeoutProgress,
+}
+
+impl TakeoutState {
+    pub fn has_section(&self, name: &str) -> bool {
+        self.done_sections.iter().any(|s| s == name)
+    }
+
+    pub fn mark_section(&mut self, name: &str) {
+        if !self.has_section(name) {
+            self.done_sections.push(name.to_owned());
+        }
+    }
+
+    pub fn has_chat(&self, key: &str) -> bool {
+        self.done_chats.iter().any(|c| c == key)
+    }
+
+    pub fn mark_chat(&mut self, key: &str) {
+        if !self.has_chat(key) {
+            self.done_chats.push(key.to_owned());
+        }
+    }
+}
+
+/// Writes `takeout_state.json` atomically with owner-only permissions.
+pub fn save_state(dir: &Path, state: &TakeoutState) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    make_private(dir);
+    let data = serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?;
+    let tmp = dir.join(format!("{STATE_FILE}.tmp"));
+    let target = dir.join(STATE_FILE);
+    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    make_private(&tmp);
+    std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+    make_private(&target);
+    Ok(())
+}
+
+/// Loads `takeout_state.json` from an interrupted export folder.
+pub fn load_state(dir: &Path) -> Result<TakeoutState, String> {
+    let data = std::fs::read_to_string(dir.join(STATE_FILE)).map_err(|e| e.to_string())?;
+    serde_json::from_str(&data).map_err(|e| e.to_string())
+}
+
+/// Deletes `takeout_state.json` once an export finishes.
+pub fn remove_state(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(STATE_FILE));
+}
+
+/// Finds the newest unfinished export inside `base` (`Telegram Desktop Export *`).
+pub fn scan_unfinished(base: &Path) -> Option<(PathBuf, TakeoutState)> {
+    let entries = std::fs::read_dir(base).ok()?;
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("Telegram Desktop Export ") || !path.join(STATE_FILE).is_file() {
+            continue;
+        }
+        let modified = std::fs::metadata(path.join(STATE_FILE)).and_then(|m| m.modified()).ok();
+        if let Ok(state) = load_state(&path) {
+            found.push((modified, name, path, state));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    found.into_iter().next().map(|(_, _, path, state)| (path, state))
 }
 
 pub enum TakeoutEv {
@@ -194,6 +309,7 @@ fn media_label(media: &tl::enums::MessageMedia) -> &'static str {
 
 /// A chat to export.
 struct Chat {
+    key: (u8, i64),
     title: String,
     input: tl::enums::InputPeer,
     kind: Category,
@@ -222,12 +338,10 @@ struct Job {
     o: TakeoutOptions,
     cancel: Arc<AtomicBool>,
     dir: PathBuf,
-    p: TakeoutProgress,
+    state: TakeoutState,
     me: i64,
     my_name: String,
     names: HashMap<(u8, i64), String>,
-    /// Sections for the front page: (title, path without extension, note).
-    index: Vec<(String, String, String)>,
 }
 
 /// Why the export stopped early.
@@ -259,12 +373,22 @@ impl Job {
     }
 
     fn report(&self) {
-        self.out.send(Ev::Takeout(TakeoutEv::Progress(self.p.clone())));
+        self.out.send(Ev::Takeout(TakeoutEv::Progress(self.state.progress.clone())));
     }
 
     fn step(&mut self, step: &str) {
-        self.p.step = step.to_owned();
+        self.state.progress.step = step.to_owned();
         self.report();
+    }
+
+    fn checkpoint(&self) -> Result<(), Stop> {
+        save_state(&self.dir, &self.state)?;
+        Ok(())
+    }
+
+    fn finish_section(&mut self, name: &str) -> Result<(), Stop> {
+        self.state.mark_section(name);
+        self.checkpoint()
     }
 
     fn remember(&mut self, users: &[tl::enums::User], chats: &[tl::enums::Chat]) {
@@ -287,30 +411,49 @@ impl Job {
     async fn run(&mut self) -> Result<(), Stop> {
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         make_private(&self.dir);
+        self.checkpoint()?;
         self.account().await?;
-        if self.o.contacts {
+        if self.o.contacts && !self.state.has_section("contacts") {
             self.check()?;
             self.contacts().await?;
+            self.finish_section("contacts")?;
         }
-        if self.o.sessions {
+        if self.o.sessions && !self.state.has_section("sessions") {
             self.check()?;
             self.sessions().await?;
+            self.finish_section("sessions")?;
         }
-        if self.o.any_chats() {
+        if self.o.any_chats() && !self.state.has_section("chats") {
             self.check()?;
-            let chats = self.dialogs().await?;
-            self.p.chats_total = chats.len();
-            for (k, chat) in chats.iter().enumerate() {
-                self.check()?;
-                self.chat(k, chat).await?;
-                self.p.chats_done = k + 1;
-            }
+            self.export_dialogs().await?;
+            self.finish_section("chats")?;
         }
-        export::write_index(&self.dir, l!("Експортовані дані", "Exported Data"), &self.index, self.o.format)?;
+        if self.o.left_channels && !self.state.has_section("left_channels") {
+            self.check()?;
+            self.left_channels().await?;
+            self.finish_section("left_channels")?;
+        }
+        if self.o.stories && !self.state.has_section("stories") {
+            self.check()?;
+            self.stories().await?;
+            self.finish_section("stories")?;
+        }
+        if self.o.profile_photos && !self.state.has_section("profile_photos") {
+            self.check()?;
+            self.profile_photos().await?;
+            self.finish_section("profile_photos")?;
+        }
+        if self.o.misc && !self.state.has_section("misc") {
+            self.check()?;
+            self.misc().await?;
+            self.finish_section("misc")?;
+        }
+        export::write_index(&self.dir, l!("Експортовані дані", "Exported Data"), &self.state.index, self.o.format)?;
+        remove_state(&self.dir);
         Ok(())
     }
 
-    /// Who we are (needed for "only my messages" and outgoing names), and the info section.
+    /// Who we are (always needed for "only my messages" and outgoing names), plus the info section.
     async fn account(&mut self) -> Result<(), Stop> {
         self.step(l!("Інформація про акаунт", "Account information"));
         let tl::enums::users::UserFull::Full(full) = self.call(tl::functions::users::GetFullUser { id: tl::enums::InputUser::UserSelf }).await?;
@@ -321,7 +464,7 @@ impl Job {
         };
         self.me = me.id;
         self.my_name = user_name(me);
-        if self.o.info {
+        if self.o.info && !self.state.has_section("account") {
             let row = vec![
                 (l!("Ім'я", "First name"), me.first_name.clone().unwrap_or_default()),
                 (l!("Прізвище", "Last name"), me.last_name.clone().unwrap_or_default()),
@@ -331,7 +474,8 @@ impl Job {
             ];
             let title = l!("Інформація про акаунт", "Personal information");
             export::write_table(&self.dir, "personal_information", title, &[row], self.o.format)?;
-            self.index.push((title.to_owned(), "personal_information".into(), String::new()));
+            self.state.index.push((title.to_owned(), "personal_information".into(), String::new()));
+            self.finish_section("account")?;
         }
         Ok(())
     }
@@ -355,7 +499,7 @@ impl Job {
         };
         let title = l!("Контакти", "Contacts");
         export::write_table(&self.dir, "contacts", title, &rows, self.o.format)?;
-        self.index.push((title.to_owned(), "contacts".into(), lp!(rows.len(), ["{n} контакт", "{n} контакти", "{n} контактів"], ["{n} contact", "{n} contacts"])));
+        self.state.index.push((title.to_owned(), "contacts".into(), lp!(rows.len(), ["{n} контакт", "{n} контакти", "{n} контактів"], ["{n} contact", "{n} contacts"])));
         Ok(())
     }
 
@@ -378,7 +522,7 @@ impl Job {
             .collect();
         let title = l!("Активні сеанси", "Active sessions");
         export::write_table(&self.dir, "sessions", title, &rows, self.o.format)?;
-        self.index.push((title.to_owned(), "sessions".into(), lp!(rows.len(), ["{n} сеанс", "{n} сеанси", "{n} сеансів"], ["{n} session", "{n} sessions"])));
+        self.state.index.push((title.to_owned(), "sessions".into(), lp!(rows.len(), ["{n} сеанс", "{n} сеанси", "{n} сеансів"], ["{n} session", "{n} sessions"])));
         let tl::enums::account::WebAuthorizations::Authorizations(w) = self.call(tl::functions::account::GetWebAuthorizations {}).await?;
         if !w.authorizations.is_empty() {
             let rows: Vec<Vec<(&str, String)>> = w
@@ -395,7 +539,27 @@ impl Job {
                 .collect();
             let title = l!("Сеанси на сайтах", "Web sessions");
             export::write_table(&self.dir, "web_sessions", title, &rows, self.o.format)?;
-            self.index.push((title.to_owned(), "web_sessions".into(), String::new()));
+            self.state.index.push((title.to_owned(), "web_sessions".into(), String::new()));
+        }
+        Ok(())
+    }
+
+    async fn export_dialogs(&mut self) -> Result<(), Stop> {
+        let chats = self.dialogs().await?;
+        self.state.progress.chats_total = chats.len();
+        self.state.progress.chats_done = chats.iter().filter(|c| self.state.has_chat(&format!("chat:{}:{}", c.key.0, c.key.1))).count();
+        for chat in &chats {
+            let key = format!("chat:{}:{}", chat.key.0, chat.key.1);
+            if self.state.has_chat(&key) {
+                continue;
+            }
+            self.check()?;
+            let rel = format!("chats/chat_{}_{}", chat.key.0, chat.key.1);
+            self.chat(&rel, chat).await?;
+            self.state.mark_chat(&key);
+            self.state.progress.chats_done += 1;
+            self.checkpoint()?;
+            self.report();
         }
         Ok(())
     }
@@ -423,14 +587,14 @@ impl Job {
                 for d in &dialogs {
                     let tl::enums::Dialog::Dialog(d) = d else { continue };
                     let Some((input, kind)) = classify(&d.peer, &users, &chats_raw, self.me) else { continue };
-                    next = Some((d.top_message, input.clone(), peer_key(&d.peer)));
-                    if seen.insert(peer_key(&d.peer)) && self.o.wants(kind) {
-                        let title = self.names.get(&peer_key(&d.peer)).cloned().unwrap_or_default();
-                        chats.push(Chat { title, input, kind });
+                    let key = peer_key(&d.peer);
+                    next = Some((d.top_message, input.clone(), key));
+                    if seen.insert(key) && self.o.wants(kind) {
+                        let title = self.names.get(&key).cloned().unwrap_or_default();
+                        chats.push(Chat { key, title, input, kind });
                     }
                 }
                 let Some((top, input, key)) = next.filter(|_| !last) else { break };
-                // The next page starts after the last dialog's top message.
                 offset_date = messages.iter().find_map(|m| match m {
                     tl::enums::Message::Message(m) if m.id == top && peer_key(&m.peer_id) == key => Some(m.date),
                     tl::enums::Message::Service(m) if m.id == top && peer_key(&m.peer_id) == key => Some(m.date),
@@ -444,10 +608,9 @@ impl Job {
     }
 
     /// One chat's history, newest page first, written oldest first.
-    async fn chat(&mut self, k: usize, chat: &Chat) -> Result<(), Stop> {
+    async fn chat(&mut self, rel: &str, chat: &Chat) -> Result<(), Stop> {
         self.step(&chat.title);
-        let rel = format!("chats/chat_{:03}", k + 1);
-        let dir = self.dir.join(&rel);
+        let dir = self.dir.join(rel);
         let files = dir.join("files");
         if self.o.any_media() {
             std::fs::create_dir_all(&files).map_err(|e| e.to_string())?;
@@ -491,9 +654,9 @@ impl Job {
             let Some(last) = messages.iter().filter_map(msg_id).min() else { break };
             for m in messages {
                 self.check()?;
-                if let Some(e) = self.entry(chat, m, &files).await {
+                if let Some(e) = self.entry(chat, m, &files).await? {
                     entries.push(e);
-                    self.p.messages += 1;
+                    self.state.progress.messages += 1;
                 }
             }
             self.report();
@@ -502,16 +665,16 @@ impl Job {
         entries.reverse();
         export::write_chat(&dir, &chat.title, &entries, self.o.format)?;
         let note = lp!(entries.len(), ["{n} повідомлення", "{n} повідомлення", "{n} повідомлень"], ["{n} message", "{n} messages"]);
-        self.index.push((chat.title.clone(), format!("{rel}/{}", if self.o.format.html() { "messages" } else { "result" }), note));
+        self.state.index.push((chat.title.clone(), format!("{rel}/{}", if self.o.format.html() { "messages" } else { "result" }), note));
         Ok(())
     }
 
     /// A message for the export, its attachment saved if the media choices allow it.
-    async fn entry(&mut self, chat: &Chat, m: tl::enums::Message, files: &Path) -> Option<Entry> {
+    async fn entry(&mut self, chat: &Chat, m: tl::enums::Message, files: &Path) -> Result<Option<Entry>, Stop> {
         let (id, date, from_id, out, text, reply, media) = match m {
             tl::enums::Message::Message(m) => (m.id, m.date, m.from_id, m.out, m.message, m.reply_to, m.media),
             tl::enums::Message::Service(m) => (m.id, m.date, m.from_id, m.out, String::new(), m.reply_to, None),
-            tl::enums::Message::Empty(_) => return None,
+            tl::enums::Message::Empty(_) => return Ok(None),
         };
         let from = match &from_id {
             Some(p) => self.names.get(&peer_key(p)).cloned().unwrap_or_default(),
@@ -529,30 +692,12 @@ impl Job {
             if let Some((kind, size)) = file_kind(&md)
                 && self.o.wants_file(kind, size)
             {
-                file = self.save(id, md, files, size).await;
+                file = self.save_to(id, md, files, "files").await?;
             }
         } else if text.is_empty() {
             label = Some(l!("Службове повідомлення", "Service message"));
         }
-        Some(Entry { id, date: export::date(date as i64), from, text, reply_to, media: if file.is_none() { label } else { None }, file })
-    }
-
-    async fn save(&mut self, id: i32, md: tl::enums::MessageMedia, files: &Path, size: u64) -> Option<String> {
-        let media = Media::from_raw(md)?;
-        let name = match &media {
-            Media::Photo(_) => format!("photo_{id}.jpg"),
-            Media::Document(d) => format!("{id}_{}", crate::platform::safe_file_name(d.name().unwrap_or_default())),
-            Media::Sticker(s) => format!("{id}_{}", crate::platform::safe_file_name(s.document.name().unwrap_or("sticker.webp"))),
-            _ => return None,
-        };
-        let path = files.join(&name);
-        if self.client.download_media(&media, &path).await.is_err() {
-            let _ = std::fs::remove_file(&path);
-            return None;
-        }
-        self.p.files += 1;
-        self.p.bytes += std::fs::metadata(&path).map(|m| m.len()).unwrap_or(size);
-        Some(format!("files/{name}"))
+        Ok(Some(Entry { id, date: export::date(date as i64), from, text, reply_to, media: if file.is_none() { label } else { None }, file }))
     }
 }
 
@@ -561,6 +706,16 @@ fn msg_id(m: &tl::enums::Message) -> Option<i32> {
         tl::enums::Message::Message(m) => Some(m.id),
         tl::enums::Message::Service(m) => Some(m.id),
         tl::enums::Message::Empty(_) => None,
+    }
+}
+
+fn channel_kind(c: &tl::types::Channel) -> Category {
+    let public = c.username.is_some() || c.usernames.as_ref().is_some_and(|u| !u.is_empty());
+    match (c.megagroup, public) {
+        (true, true) => Category::PublicGroup,
+        (true, false) => Category::PrivateGroup,
+        (false, true) => Category::PublicChannel,
+        (false, false) => Category::PrivateChannel,
     }
 }
 
@@ -581,14 +736,7 @@ fn classify(peer: &tl::enums::Peer, users: &[tl::enums::User], chats: &[tl::enum
                 tl::enums::Chat::Channel(c) if c.id == p.channel_id => Some(c),
                 _ => None,
             })?;
-            let public = c.username.is_some() || c.usernames.as_ref().is_some_and(|u| !u.is_empty());
-            let kind = match (c.megagroup, public) {
-                (true, true) => Category::PublicGroup,
-                (true, false) => Category::PrivateGroup,
-                (false, true) => Category::PublicChannel,
-                (false, false) => Category::PrivateChannel,
-            };
-            Some((tl::types::InputPeerChannel { channel_id: c.id, access_hash: c.access_hash? }.into(), kind))
+            Some((tl::types::InputPeerChannel { channel_id: c.id, access_hash: c.access_hash? }.into(), channel_kind(c)))
         }
     }
 }
@@ -601,19 +749,35 @@ pub fn export_dir(base: &Path) -> PathBuf {
 
 /// The takeout flags for the chosen data.
 fn init_request(o: &TakeoutOptions) -> tl::functions::account::InitTakeoutSession {
-    let files = o.any_media() && o.any_chats();
+    let files = o.any_media() && (o.any_chats() || o.left_channels || o.stories || o.profile_photos);
     tl::functions::account::InitTakeoutSession {
         contacts: o.contacts,
         message_users: o.personal || o.bots,
         message_chats: o.private_groups,
         message_megagroups: o.private_groups || o.public_groups,
-        message_channels: o.private_channels || o.public_channels,
+        message_channels: o.private_channels || o.public_channels || o.left_channels,
         files,
         file_max_size: files.then(|| o.max_mb.max(1) as i64 * 1_048_576),
     }
 }
 
-async fn run(client: Client, out: Emitter, o: TakeoutOptions, cancel: Arc<AtomicBool>) {
+async fn run(client: Client, out: Emitter, mut o: TakeoutOptions, cancel: Arc<AtomicBool>) {
+    let (dir, state) = if let Some(resume) = o.resume_dir.take() {
+        match load_state(&resume) {
+            Ok(mut st) => {
+                o = st.options.clone();
+                o.resume_dir = None;
+                st.options = o.clone();
+                (resume, st)
+            }
+            Err(e) => {
+                out.send(Ev::Takeout(TakeoutEv::Failed(lf!("Не вдалося відновити експорт: {e}", "Could not resume export: {e}"))));
+                return;
+            }
+        }
+    } else {
+        (export_dir(&o.dir), TakeoutState { options: o.clone(), ..Default::default() })
+    };
     let id = match client.invoke(&init_request(&o)).await {
         Ok(tl::enums::account::Takeout::Takeout(t)) => t.id,
         Err(InvocationError::Rpc(e)) if e.is("TAKEOUT_INIT_DELAY") => {
@@ -627,13 +791,12 @@ async fn run(client: Client, out: Emitter, o: TakeoutOptions, cancel: Arc<Atomic
             return;
         }
     };
-    let dir = export_dir(&o.dir);
-    let mut job = Job { client: client.clone(), id, out: out.clone(), o, cancel, dir, p: TakeoutProgress::default(), me: 0, my_name: String::new(), names: HashMap::new(), index: Vec::new() };
+    let mut job = Job { client: client.clone(), id, out: out.clone(), o, cancel, dir, state, me: 0, my_name: String::new(), names: HashMap::new() };
     let result = job.run().await;
     let finish = tl::functions::account::FinishTakeoutSession { success: result.is_ok() };
     let _ = job.call(finish).await;
     out.send(Ev::Takeout(match result {
-        Ok(()) => TakeoutEv::Done { dir: job.dir, progress: job.p },
+        Ok(()) => TakeoutEv::Done { dir: job.dir, progress: job.state.progress },
         Err(Stop::Cancelled) => TakeoutEv::Cancelled,
         Err(Stop::Failed(e)) => TakeoutEv::Failed(e),
     }));
@@ -676,6 +839,14 @@ mod tests {
         assert_eq!(r.file_max_size, Some(4 * 1_048_576));
         let none = TakeoutOptions { personal: false, ..TakeoutOptions { photos: true, ..Default::default() } };
         assert!(!init_request(&none).files);
+        let left = TakeoutOptions { personal: false, left_channels: true, photos: true, ..Default::default() };
+        assert!(init_request(&left).message_channels && init_request(&left).files);
+        let stories = TakeoutOptions { personal: false, stories: true, videos: true, ..Default::default() };
+        assert!(init_request(&stories).files);
+        let pp = TakeoutOptions { personal: false, profile_photos: true, photos: true, ..Default::default() };
+        assert!(init_request(&pp).files);
+        let misc = TakeoutOptions { info: false, contacts: false, personal: false, misc: true, photos: true, ..Default::default() };
+        assert!(!init_request(&misc).files && misc.any_section());
     }
 
     #[test]
@@ -685,5 +856,29 @@ mod tests {
         assert!(!o.wants_file(FileKind::File, 2_000_000));
         assert!(o.wants_file(FileKind::File, 500_000));
         assert!(!o.wants_file(FileKind::Video, 10));
+    }
+
+    #[test]
+    fn takeout_state_roundtrip_and_scan() {
+        let base = crate::platform::temp_file("takeout-state-test");
+        let dir = base.join("Telegram Desktop Export 2026-12-28");
+        let mut st = TakeoutState {
+            options: TakeoutOptions { left_channels: true, stories: true, profile_photos: true, misc: true, format: Format::Both, dir: base.clone(), ..Default::default() },
+            ..Default::default()
+        };
+        st.mark_section("contacts");
+        st.mark_section("contacts");
+        st.mark_chat("chat:0:42");
+        st.progress = TakeoutProgress { step: "Chat".into(), chats_done: 1, chats_total: 3, messages: 15, files: 2, bytes: 4096 };
+        st.index.push(("Contacts".into(), "contacts".into(), "5 contacts".into()));
+        save_state(&dir, &st).unwrap();
+        let (found_dir, loaded) = scan_unfinished(&base).expect("unfinished export found");
+        assert_eq!(found_dir, dir);
+        assert_eq!(loaded, st);
+        assert!(loaded.has_section("contacts") && !loaded.has_section("stories"));
+        assert!(loaded.has_chat("chat:0:42") && loaded.done_sections.len() == 1);
+        remove_state(&dir);
+        assert!(scan_unfinished(&base).is_none());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

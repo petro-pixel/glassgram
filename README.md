@@ -5,7 +5,7 @@
 A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 
 <!-- progress -->
-**Roadmap progress: 84%** `█████████████████░░░` — 147 done, 25 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
+**Roadmap progress: 85%** `█████████████████░░░` — 148 done, 24 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
@@ -169,7 +169,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/manage.rs`, `src/backend/manage.rs` | "Manage" box: administrators and their rights and titles, restricted and removed members |
 | `src/app/boosts.rs`, `src/backend/boosts.rs` | Boost box of a channel or supergroup: level and progress, boosting with a Premium slot or reassigning one, boosters and the boost link for admins, `t.me/boost/…` links |
 | `src/app/transfer.rs`, `src/backend/transfer.rs` | Transferring a group's or channel's ownership from the admin editor: confirmation, security check, cloud password (SRP) |
-| `src/app/takeout.rs`, `src/backend/takeout.rs`, `src/demo/takeout.rs` | "Export Telegram data" (Settings → Advanced): takeout session with the chosen data, chats by type, media by type and size, HTML / JSON, progress and stop, the 24-hour wait |
+| `src/app/takeout.rs`, `src/backend/takeout.rs` (+ `takeout/sections.rs`), `src/app/history_import.rs`, `src/backend/history_import.rs`, `src/demo/takeout.rs` | "Export Telegram data" (Settings → Advanced): takeout session with DC media downloads, chats, left channels, stories archive, profile photos, misc data, HTML / JSON, checkpoint resume, progress/stop, 24-hour wait; chat history import (`initHistoryImport`) |
 | `src/app/invites.rs`, `src/backend/invites.rs` | Invite links (name, expiry, limit, approval; revoke, delete) and join requests |
 | `src/app/chatlists.rs`, `src/backend/chatlists.rs` | Shared folders by link: adding, new chats, leaving |
 | `src/app/stickers.rs`, `src/backend/stickers.rs` | The sticker panel, the sticker set box, set search and order, favourite stickers, saved GIFs |
@@ -275,7 +275,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 - Settings → My Account → "Change Number" moves the account to a new number: a warning, the number with its country (picked from the list or recognised from the code), then the code sent to it. "Delete my account" at the bottom of My Account and of Privacy and Security takes two steps: what is lost with an optional reason, then typing DELETE (and the two-step verification password, if set) unlocks the red button; Enter never confirms it. In `--demo` nothing is deleted.
 - Updates: on start and once a day Glassgram asks GitHub for the latest release; a newer one shows a bar at the bottom of the chat list with "What's new", "Skip" and "Update". On Windows "Update" downloads the installer, checks its SHA-256 against the release and installs it when you press "Restart"; on Linux and macOS it opens the release page. Settings → Advanced → "Updates" turns the check off (GitHub sees your IP address) and has "Check now".
 - Settings → Advanced → "Automatic media download" picks what loads on its own in private chats, groups and channels; other media show an arrow and load on a click.
-- Settings → Advanced → "Export Telegram data": tick the account info, contacts, sessions, chat types (public groups can be limited to your own messages) and media types with a size limit, pick HTML, JSON or both and the folder (Downloads by default); the export runs in the background with a progress bar and a Stop button and ends with "Show my data". On first use Telegram makes you wait 24 hours and says when to come back. In the demo it writes the demo chats to a temporary folder.
+- Settings → Advanced → "Export Telegram data": tick the account info, contacts, sessions, chat types (public groups can be limited to your own messages), left channels, archived stories, profile photos, misc data (stickers, saved GIFs, drafts), and media types with a size limit, pick HTML, JSON or both and the folder (Downloads by default); the export runs in the background with takeout-wrapped media downloads, checkpoint resume, a progress bar and a Stop button and ends with "Show my data". On first use Telegram makes you wait 24 hours and says when to come back. "Import chat history…" in the same section imports `.txt` exports from other messengers into a chosen chat. In the demo it writes the demo data to a temporary folder.
 - Enter sends, Shift+Enter — new line.
 - Jump to a date: the calendar button in chat search, or click a date chip between messages.
 - Enter sends, Shift+Enter starts a new line; Settings → Chat Settings switches sending to Ctrl+Enter (Cmd+Enter on macOS) and sets the message text size and the chat list density (compact, standard, large).

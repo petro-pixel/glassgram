@@ -95,6 +95,7 @@ mod calls;
 mod boosts;
 mod transfer;
 mod takeout;
+mod history_import;
 mod langpack;
 mod stars;
 mod business;
@@ -706,6 +707,7 @@ pub struct App {
     /// Transferring a chat's ownership from the admin editor.
     transfer: transfer::Transfer,
     takeout: takeout::Takeout,
+    history_import: history_import::HistoryImport,
     langpacks: langpack::LangPacks,
     stars: stars::Stars,
     business: business::Business,
@@ -1026,6 +1028,7 @@ impl App {
             boosts: boosts::Boosts::default(),
             transfer: transfer::Transfer::default(),
             takeout: takeout::Takeout::default(),
+            history_import: history_import::HistoryImport::default(),
             langpacks: langpack::LangPacks::default(),
             stars: stars::Stars::default(),
             business: business::Business::default(),
@@ -1265,6 +1268,9 @@ impl App {
             ev @ (Ev::BoostStatus { .. } | Ev::MyBoosts(_) | Ev::Boosted(_) | Ev::BoostFailed { .. } | Ev::Boosters { .. } | Ev::BoostLink(_)) => self.boosts_event(ev),
             Ev::Transfer { peer, user, step } => self.on_transfer(peer, user, step),
             Ev::Takeout(ev) => self.takeout_event(ev),
+            Ev::HistoryImportChecked(res) => self.on_history_import_checked(res),
+            Ev::HistoryImportPeerChecked { peer, result } => self.on_history_import_peer_checked(peer, result),
+            Ev::HistoryImportDone(res) => self.on_history_import_done(res),
             ev @ (Ev::Languages(_) | Ev::LangPack { .. }) => self.langpack_event(ev),
             Ev::StarsBalance { stars, nanos } => self.on_stars_balance(stars, nanos),
             Ev::StarsHistory { dir, list, next, append } => self.on_stars_history(dir, list, next, append),
@@ -1926,6 +1932,7 @@ impl eframe::App for App {
         self.manage_view(ui);
         self.transfer_view(ui);
         self.takeout_view(ui);
+        self.history_import_view(ui);
         self.boosts_view(ui);
         self.chatlist_view(ui);
         self.sticker_set_box(ui);

@@ -126,7 +126,9 @@ pub use transfer::TransferStep;
 mod chatedit;
 mod birthdays;
 mod takeout;
-pub use takeout::{TakeoutEv, TakeoutOptions, TakeoutProgress};
+pub use takeout::{TakeoutEv, TakeoutOptions, TakeoutProgress, TakeoutState, load_state as load_takeout_state, remove_state as remove_takeout_state, save_state as save_takeout_state, scan_unfinished as scan_unfinished_takeout};
+pub mod history_import;
+pub use history_import::ImportParsed;
 mod botstart;
 mod similar;
 mod bot_previews;
@@ -280,6 +282,12 @@ pub enum Cmd {
     StartTakeout(TakeoutOptions),
     /// Stop the running account export; the takeout session is closed as failed.
     CancelTakeout,
+    /// Inspect the first 16 KB of a `.txt` chat export (`messages.checkHistoryImport`).
+    CheckHistoryImport(PathBuf),
+    /// Check whether a target chat accepts imported history (`messages.checkHistoryImportPeer`).
+    CheckHistoryImportPeer(PeerId),
+    /// Upload a `.txt` export and start importing its messages into `peer`.
+    StartHistoryImport { peer: PeerId, file: PathBuf },
     /// Find a public chat by @username and open it without joining.
     ResolveUsername(String),
     /// Search public groups, channels and bots by name.
@@ -1006,6 +1014,12 @@ pub enum Ev {
     Exported { peer: PeerId, dir: PathBuf, count: usize },
     /// Full account export: progress, the 24-hour wait, the result.
     Takeout(TakeoutEv),
+    /// Result of `messages.checkHistoryImport` on the selected `.txt` file.
+    HistoryImportChecked(Result<ImportParsed, String>),
+    /// Server confirmation prompt (or error) from `messages.checkHistoryImportPeer`.
+    HistoryImportPeerChecked { peer: PeerId, result: Result<String, String> },
+    /// Result of `messages.initHistoryImport` + `messages.startHistoryImport`.
+    HistoryImportDone(Result<(), String>),
     /// A public chat found by username (may not be in the dialog list).
     ChatFound(ChatInfo),
     PublicResults { query: String, chats: Vec<ChatInfo> },
@@ -1615,6 +1629,7 @@ impl Worker {
         match cmd {
             cmd @ Cmd::ExportChat { .. } => self.export_cmd(cmd).await,
             cmd @ (Cmd::StartTakeout(_) | Cmd::CancelTakeout) => self.takeout_cmd(cmd).await,
+            cmd @ (Cmd::CheckHistoryImport(_) | Cmd::CheckHistoryImportPeer(_) | Cmd::StartHistoryImport { .. }) => self.history_import_cmd(cmd).await,
             cmd @ (Cmd::StoreQueued(..) | Cmd::DropQueued(..)) => self.queue_cmd(cmd).await,
             cmd @ (Cmd::LoadPrivacy | Cmd::SetPrivacy { .. }) => self.privacy_rules_cmd(cmd).await,
             cmd @ (Cmd::SearchPublic(..) | Cmd::ResolveUsername(..)) => self.search_cmd(cmd).await,

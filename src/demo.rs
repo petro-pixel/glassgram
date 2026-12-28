@@ -412,7 +412,7 @@ pub fn handle(app: &mut App, cmd: Cmd) {
         cmd @ (Cmd::LoadCalls { .. } | Cmd::DeleteCalls { .. }) => calls::handle(app, cmd),
         Cmd::GiftCodeCheck(slug) => giftcodes::check(app, slug),
         Cmd::GiftCodeApply(slug) => giftcodes::apply(app, slug),
-        cmd @ (Cmd::StartTakeout(_) | Cmd::CancelTakeout) => takeout::handle(app, cmd),
+        cmd @ (Cmd::StartTakeout(_) | Cmd::CancelTakeout | Cmd::CheckHistoryImport(_) | Cmd::CheckHistoryImportPeer(_) | Cmd::StartHistoryImport { .. }) => takeout::handle(app, cmd),
         cmd @ (Cmd::LoadParticipants { .. } | Cmd::EditAdmin { .. } | Cmd::RestrictMember { .. } | Cmd::BanMember { .. } | Cmd::UnbanMember { .. }) => manage::participants(app, cmd),
         cmd @ (Cmd::LoadInviteLinks(_) | Cmd::SaveInviteLink { .. } | Cmd::RevokeInviteLink { .. } | Cmd::DeleteInviteLink { .. } | Cmd::DeleteRevokedInvites(_) | Cmd::LoadJoinRequests(_) | Cmd::AnswerJoinRequest { .. }) => manage::invites(app, cmd),
         cmd @ (Cmd::LoadPassword | Cmd::CheckPassword(_) | Cmd::UpdatePassword { .. } | Cmd::ConfirmPasswordEmail(_) | Cmd::ResendPasswordEmail | Cmd::CancelPasswordEmail) => password::handle(app, cmd),
