@@ -66,6 +66,11 @@ impl App {
                     self.send(Cmd::OpenAttachLink { peer, username: s.bot, start_param: s.param, choose: s.choose });
                 }
             }
+            _ if crate::backend::tme_business_link(&target).is_some() => {
+                if let Some(slug) = crate::backend::tme_business_link(&target) {
+                    self.send(Cmd::Business(crate::backend::BusinessCmd::ResolveLink(slug)));
+                }
+            }
             _ if tme_web_app(&target).is_some() => {
                 if let Some((username, app, start_param)) = tme_web_app(&target) {
                     self.open_web_app_link(username, app, start_param);

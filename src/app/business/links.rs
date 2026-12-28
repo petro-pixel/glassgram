@@ -1,5 +1,4 @@
-//! Links to chat (short links that open a chat with us and suggest the first message) and
-//! connected chatbots.
+//! Links to chat (short links that open a chat with us and suggest the first message).
 
 use super::*;
 
@@ -90,61 +89,6 @@ impl App {
         if let Some(link) = copy {
             self.ctx.copy_text(link);
             self.toast = Some((l!("Посилання скопійовано", "Link copied").into(), 0.0, false));
-        }
-        if let Some(cmd) = cmd {
-            self.send(Cmd::Business(cmd));
-        }
-    }
-
-    pub(in crate::app) fn bots_page(&mut self, ui: &mut Ui) {
-        hint(ui, l!(
-            "Додайте бота, який читатиме ваші особисті чати й відповідатиме від вашого імені. Він не матиме доступу до контактів.",
-            "Add a bot to your account to help you automatically process and respond to the messages you receive. It won't reach your contacts."
-        ));
-        ui.add_space(8.0);
-        let mut cmd = None;
-        let b = &mut self.business;
-        ui.horizontal(|ui| {
-            let r = ui.allocate_exact_size(vec2(ui.available_width() - 96.0, 36.0), Sense::hover()).0;
-            glass::text_field(ui, r, &mut b.new_name, l!("Ім'я бота, @bot", "Bot username, @bot"), false);
-            let name = b.new_name.trim().trim_start_matches('@').to_owned();
-            let r = ui.allocate_exact_size(vec2(88.0, 36.0), Sense::hover()).0;
-            if glass::button(ui, r, "bot-add", l!("Додати", "Add"), true, name.len() >= 5).clicked() {
-                cmd = Some(BusinessCmd::ConnectBot(name));
-                b.new_name.clear();
-            }
-        });
-        ui.add_space(8.0);
-        match &b.bots {
-            None => {
-                ui.add(egui::Spinner::new().color(ink_dim()));
-            }
-            Some(list) if list.is_empty() => hint(ui, l!("Жодного бота не підключено.", "No bots connected.")),
-            Some(list) => {
-                section_title(ui, l!("Підключені боти", "Connected bots"));
-                for bot in list {
-                    let avatar = self.textures.get(&ImgKey::Avatar(bot.id));
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
-                    let p = ui.painter();
-                    glass::avatar(p, pos2(r.left() + 24.0, r.center().y), 18.0, &bot.name, bot.id.bot_api_dialog_id_unchecked(), Some(Icon::Bot), avatar);
-                    p.galley(pos2(r.left() + 52.0, r.top() + 8.0), elided(ui, &bot.name, 14.5, ink(), r.width() - 170.0), ink());
-                    let rights = if bot.can_reply { l!("Може відповідати", "Can reply") } else { l!("Лише читає", "Reads only") };
-                    let sub = if bot.username.is_empty() { rights.to_owned() } else { format!("@{} · {rights}", bot.username) };
-                    p.galley(pos2(r.left() + 52.0, r.top() + 30.0), elided(ui, &sub, 12.5, ink_dim(), r.width() - 170.0), ink_dim());
-                    let key = format!("bot-{}", bot.id.bot_api_dialog_id_unchecked());
-                    let armed = b.armed.as_deref() == Some(key.as_str());
-                    let button = Rect::from_min_size(pos2(r.right() - 110.0, r.center().y - 16.0), vec2(106.0, 32.0));
-                    let label = if armed { l!("Точно?", "Sure?") } else { l!("Відключити", "Remove") };
-                    if glass::tone_button(ui, button, ("bot-remove", &key), label, glass::danger()).clicked() {
-                        if armed {
-                            cmd = Some(BusinessCmd::DisconnectBot(bot.id));
-                            b.armed = None;
-                        } else {
-                            b.armed = Some(key);
-                        }
-                    }
-                }
-            }
         }
         if let Some(cmd) = cmd {
             self.send(Cmd::Business(cmd));

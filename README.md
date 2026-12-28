@@ -5,7 +5,7 @@
 A desktop Telegram client in Rust with a **Liquid Glass** style interface.
 
 <!-- progress -->
-**Roadmap progress: 84%** `█████████████████░░░` — 146 done, 26 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
+**Roadmap progress: 84%** `█████████████████░░░` — 147 done, 25 partial, 17 to go ([ROADMAP.md](ROADMAP.md))
 <!-- /progress -->
 
 <p>
@@ -144,7 +144,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 | `src/app/confirm.rs` | "Open this link?" for hidden links and "Run this file?" for received programs |
 | `src/app/gifts.rs`, `src/backend/gifts.rs` | "Gifts" tab in a profile |
 | `src/app/stars.rs`, `src/backend/stars.rs` | Settings → My Stars: balance and transaction history (read only) |
-| `src/app/business.rs` (+ `business/`), `src/backend/business.rs` | Settings → Telegram Business: location, opening hours, quick replies, greeting and away messages, chatbots, chat links; a business's hours and address in its profile |
+| `src/app/business.rs` (+ `business/`), `src/backend/business.rs` | Settings → Telegram Business: location (with map point), opening hours, quick replies (text & media, live updates), greeting/away messages and intro (with sticker & empty-chat card), chatbot rights/recipients (`bots.rs`), chat links (`t.me/m/…`) |
 | `src/app/textures.rs` | Pictures on the GPU with a memory budget; dropped ones come back from the disk cache |
 | `src/app/emojikw.rs`, `src/backend/emojikw.rs` | Emoji suggestions while typing `:word` |
 | `src/app/custom_emoji.rs`, `src/backend/custom_emoji.rs` | Custom emoji in message text, chat list previews, reactions and tags: pictures drawn over the fallback emoji or on the chip |
@@ -258,7 +258,7 @@ Languages from Telegram's list come from translations.telegram.org: their packs 
 - Composer markup: `**bold**`, `__italic__`, `<u>underline</u>`, `~~strike~~`, `||spoiler||`, `<q>quote</q>`, `` `code` ``, ```` ```block``` ````, `[text](https://…)`; the field shows it styled with the markers faded. Selecting text shows a formatting bar above it; shortcuts: Ctrl+B bold, Ctrl+I italic, Ctrl+U underline, Ctrl+Shift+X strikethrough, Ctrl+Shift+M monospace, Ctrl+Shift+P spoiler, Ctrl+Shift+. quote, Ctrl+K link, Ctrl+Shift+N clear formatting.
 - Spell checking: misspelled words in the composer get a red wavy underline; a right click on one offers up to five corrections, "Add to dictionary" and "Ignore". Settings → Advanced → "Spell checker" turns it on and off; "Manage dictionaries" picks the languages and downloads their Hunspell dictionaries (the interface and system language and English by default) into `dictionaries/` in the data folder.
 - Clicking a hashtag searches for it in the chat; clicking a bot command sends it.
-- `@` in a group and `/` at the start of the composer open suggestions (members, bot commands): ↑/↓ — select, Enter or click — insert (a command is sent), Tab — insert, Esc — close. The "/" button next to the composer in a bot chat opens the command menu. `:word` (two letters or more, e.g. `:heart`, `:серце`) suggests emoji the same way. In a private chat `/` also lists your Telegram Business quick replies: Enter or a click sends the shortcut's messages, Tab inserts `/name`.
+- `@` in a group (and in private chats for Guest AI bots) and `/` at the start of the composer open suggestions (members, AI bots, bot commands): ↑/↓ — select, Enter or click — insert (a command is sent), Tab — insert, Esc — close. The "/" button next to the composer in a bot chat opens the command menu. `:word` (two letters or more, e.g. `:heart`, `:серце`) suggests emoji the same way. In a private chat `/` also lists your Telegram Business quick replies: Enter or a click sends the shortcut's messages (typing `/shortcut` + Enter sends it directly too), Tab inserts `/name`.
 - A link preview appears above the composer; ✕ sends the message without it.
 - A link preview with an Instant View has an "INSTANT VIEW" button: a click opens the article in a reading window over the chat (links inside open in the browser, 🌐 opens the whole page there); Esc or ✕ closes it.
 - Right-click "Send": in a private chat, a row of message effects on top (★ — Premium) sends the message with that effect; then send silently, schedule, or (in a private chat whose last seen time is visible) send when online; "AI editor…" opens a window with the draft rewritten by Telegram's AI (proofread, with emoji, translated or in one of the server's tones), and "Apply" puts it into the field. A message with an effect plays it when it first appears; a click on the effect's emoji by the time plays it again. Hovering an effect previews it over the chat; the "Send files" box has the same row in private chats.

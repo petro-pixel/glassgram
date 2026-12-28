@@ -138,6 +138,8 @@ impl App {
             .stick_to_bottom(true)
             .show(&mut child, |ui| {
                 ui.add_space(HEADER_H + 16.0 + pin_h);
+                let mut empty_private = false;
+                let mut empty_other = false;
                 match self.history.get(&peer) {
                     None => {
                         ui.add_space(40.0);
@@ -264,10 +266,14 @@ impl App {
                             ad_action = a.or(ad_action.take());
                         }
                         if msgs.is_empty() {
-                            ui.add_space(60.0);
-                            ui.vertical_centered(|ui| ui.label(egui::RichText::new(l!("Тут поки порожньо", "Nothing here yet")).color(ink_dim())));
+                            empty_private = chat.kind == ChatKind::User && topic.is_none() && source.is_none() && tag.is_none();
+                            empty_other = !empty_private;
                         }
                     }
+                }
+                if empty_other || (empty_private && !self.business_intro_card(ui, peer)) {
+                    ui.add_space(60.0);
+                    ui.vertical_centered(|ui| ui.label(egui::RichText::new(l!("Тут поки порожньо", "Nothing here yet")).color(ink_dim())));
                 }
                 ui.add_space(self.composer_h + 26.0 + bar);
                 if scroll_bottom {

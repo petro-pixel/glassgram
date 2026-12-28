@@ -38,6 +38,16 @@ impl App {
                 self.draft = std::mem::take(&mut self.edit_stash);
                 self.send_media_edit(peer, id, text);
             }
+            // A bare /shortcut in a private chat sends the matching quick reply even without the popup.
+            _ if opts == SendOpts::default()
+                && self.profile.premium
+                && self.chats.iter().any(|c| c.id == peer && c.kind == ChatKind::User)
+                && let Some(shortcut) = self.quick_reply_match(&text) =>
+            {
+                self.send_quick_reply(peer, shortcut);
+                self.compose = Compose::New;
+                self.quoting.clear();
+            }
             // A lone game emoji is a game, as in Telegram Desktop.
             _ if opts == SendOpts::default() && dice::game_for(&text).is_some() => {
                 let reply_to = self.take_reply();

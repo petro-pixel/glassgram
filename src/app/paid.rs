@@ -122,14 +122,17 @@ impl App {
         if self.paid.business_bots.contains_key(&peer) { BAR_H + 8.0 } else { 0.0 }
     }
 
-    /// "<bot> is replying here" / "<bot> paused" with Pause/Resume and optional Manage button.
+    /// "<bot> is replying here" / "<bot> paused" with Pause/Resume, Remove, and optional Manage button.
     pub(super) fn business_bot_bar(&mut self, ui: &mut Ui, peer: PeerId, rect: Rect) {
         let Some(bot) = self.paid.business_bots.get(&peer).cloned() else { return };
         let p = ui.painter().clone();
         glass::glass(&p, rect, Glass::tinted(rect.height() / 2.0, glass::chrome(), 110).with_shadow().frosted(0.96));
+        let remove_label = l!("Вимкнути", "Remove");
+        let rw = ui.fonts_mut(|f| f.layout_no_wrap(remove_label.to_owned(), FontId::proportional(13.5), ink()).size().x) + 26.0;
+        let remove_r = Rect::from_center_size(pos2(rect.right() - 16.0 - rw / 2.0, rect.center().y), vec2(rw, 30.0));
         let toggle_label = if bot.paused { l!("Відновити", "Resume") } else { l!("Призупинити", "Pause") };
         let tw = ui.fonts_mut(|f| f.layout_no_wrap(toggle_label.to_owned(), FontId::proportional(13.5), ink()).size().x) + 28.0;
-        let toggle_r = Rect::from_center_size(pos2(rect.right() - 16.0 - tw / 2.0, rect.center().y), vec2(tw, 30.0));
+        let toggle_r = Rect::from_center_size(pos2(remove_r.left() - 6.0 - tw / 2.0, rect.center().y), vec2(tw, 30.0));
         let mut right_edge = toggle_r.left() - 6.0;
         let mut open_manage = false;
         if !bot.manage_url.is_empty() {
@@ -147,6 +150,9 @@ impl App {
         p.galley(pos2(rect.left() + 18.0, rect.center().y - g.size().y / 2.0), g, ink());
         if glass::button(ui, toggle_r, ("biz-bot-toggle", peer), toggle_label, false, true).clicked() {
             self.send(Cmd::Paid(PaidCmd::ToggleBusinessBotPaused { peer, paused: !bot.paused }));
+        }
+        if glass::tone_button(ui, remove_r, ("biz-bot-disable", peer), remove_label, glass::danger()).clicked() {
+            self.send(Cmd::Business(crate::backend::BusinessCmd::DisableChatBot(peer)));
         }
         if open_manage {
             self.open_link(&bot.manage_url);

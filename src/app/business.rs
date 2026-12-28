@@ -2,11 +2,12 @@
 //! greeting and away messages, chatbots and chat links; without Premium the same list as a promo.
 //! Also a business's address and hours in its profile, and `/shortcut` quick replies in the composer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
-use crate::backend::{BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Intro, MyBusiness, QuickMsg, QuickReply, WEEK, WorkHours};
+use crate::backend::{BusinessCmd, BusinessEv, BusinessInfo, ChatLink, ConnectedBot, Intro, IntroSticker, MyBusiness, QuickMsg, QuickReply, WEEK, WorkHours};
 
+mod bots;
 mod hours;
 mod links;
 mod messages;
@@ -32,7 +33,16 @@ pub(super) enum Page {
     Away,
     Intro,
     Bots,
+    /// Rights and recipients editor for one connected chatbot.
+    Bot(PeerId),
     Links,
+}
+
+pub(super) struct IntroDraft {
+    title: String,
+    description: String,
+    sticker: Option<IntroSticker>,
+    picker_open: bool,
 }
 
 #[derive(Default)]
@@ -48,16 +58,22 @@ pub(super) struct Business {
     links: Option<Vec<ChatLink>>,
     bots: Option<Vec<ConnectedBot>>,
     /// Drafts of the pages; filled from `my` when a page opens or once it arrives.
-    address: Option<String>,
-    /// The intro draft: (title, description).
-    intro: Option<(String, String)>,
+    location: Option<(String, String, String)>,
+    intro: Option<IntroDraft>,
     hours: Option<hours::HoursEdit>,
     greeting: Option<messages::GreetEdit>,
     away: Option<messages::AwayEdit>,
+    bot_edit: Option<bots::BotEdit>,
     shortcut: messages::ShortcutEdit,
     link_edit: Option<links::LinkEdit>,
     /// The link whose actions are unfolded.
     link_open: Option<String>,
+    /// Expandable private-chat pickers: (open, search query).
+    picker: (bool, String),
+    exclude_picker: (bool, String),
+    /// Business intros received via `Ev::ChatDetails`, shown on empty private chats.
+    intros: HashMap<PeerId, Intro>,
+    intro_asked: HashSet<PeerId>,
     /// The new shortcut name on the quick replies page; the bot username on the chatbots page.
     new_name: String,
     /// A delete button pressed once: the second press confirms.
@@ -271,24 +287,64 @@ pub(super) fn field(ui: &mut Ui, text: &mut String, placeholder: &str) -> egui::
     glass::text_field(ui, r, text, placeholder, false)
 }
 
+/// Parses optional latitude/longitude fields; both blank means no map point.
+fn parse_geo(lat: &str, lon: &str) -> Result<Option<(f64, f64)>, &'static str> {
+    let err = || l!("Координати: широта −90..90, довгота −180..180", "Coordinates: latitude −90..90, longitude −180..180");
+    let (lat, lon) = (lat.trim(), lon.trim());
+    if lat.is_empty() && lon.is_empty() {
+        return Ok(None);
+    }
+    let lat = lat.parse::<f64>().ok().filter(|v| v.is_finite() && (-90.0..=90.0).contains(v)).ok_or_else(err)?;
+    let lon = lon.parse::<f64>().ok().filter(|v| v.is_finite() && (-180.0..=180.0).contains(v)).ok_or_else(err)?;
+    Ok(Some((lat, lon)))
+}
+
+/// Extracts `<name>` from a bare `/<name>` command with no whitespace.
+fn quick_reply_name(text: &str) -> Option<&str> {
+    let rest = text.trim().strip_prefix('/')?;
+    (!rest.is_empty() && !rest.chars().any(char::is_whitespace)).then_some(rest)
+}
+
 impl App {
     pub(super) fn business_event(&mut self, ev: BusinessEv) {
-        let b = &mut self.business;
         match ev {
-            BusinessEv::Loaded(my) => b.my = Some(my),
+            BusinessEv::Loaded(my) => self.business.my = Some(my),
             BusinessEv::QuickReplies(mut list) => {
                 // Previews read as plain text; the markup only matters when editing.
                 for q in &mut list {
                     q.top = format::parse(&q.top).0;
                 }
-                b.msgs.retain(|id, _| list.iter().any(|q| q.id == *id));
-                b.quick = list;
+                self.business.msgs.retain(|id, _| list.iter().any(|q| q.id == *id));
+                self.business.quick = list;
             }
             BusinessEv::QuickMessages { shortcut, msgs } => {
-                b.msgs.insert(shortcut, msgs);
+                self.business.msgs.insert(shortcut, msgs);
             }
-            BusinessEv::Links(list) => b.links = Some(list),
-            BusinessEv::Bots(list) => b.bots = Some(list),
+            BusinessEv::QuickRepliesChanged(shortcut) => {
+                if self.profile.premium {
+                    self.load_quick_replies();
+                }
+                let reload = shortcut.filter(|id| {
+                    let open = matches!(&self.business.page, Page::Shortcut(name) if self.business.quick.iter().any(|q| q.name == *name && q.id == *id));
+                    open || self.business.msgs.contains_key(id)
+                }).or_else(|| match &self.business.page {
+                    Page::Shortcut(name) => self.business.quick.iter().find(|q| q.name == *name).map(|q| q.id),
+                    _ => None,
+                });
+                if let Some(id) = reload {
+                    self.send(Cmd::Business(BusinessCmd::LoadQuickMessages(id)));
+                }
+            }
+            BusinessEv::Links(list) => self.business.links = Some(list),
+            BusinessEv::ResolvedLink { chat, message } => {
+                self.open_found_chat(chat);
+                if !message.is_empty() {
+                    self.draft = message;
+                    self.draft_synced = self.draft.clone();
+                    self.focus_composer();
+                }
+            }
+            BusinessEv::Bots(list) => self.business.bots = Some(list),
         }
     }
 
@@ -311,8 +367,10 @@ impl App {
         let b = &mut self.business;
         b.armed = None;
         b.new_name.clear();
+        b.picker = (false, String::new());
+        b.exclude_picker = (false, String::new());
         match &page {
-            Page::Location => b.address = None,
+            Page::Location => b.location = None,
             Page::Intro => b.intro = None,
             Page::Hours => b.hours = None,
             Page::Greeting | Page::Away => {
@@ -326,6 +384,7 @@ impl App {
                 self.send(Cmd::Business(BusinessCmd::LoadLinks));
             }
             Page::Bots => self.send(Cmd::Business(BusinessCmd::LoadBots)),
+            Page::Bot(_) => b.bot_edit = None,
             Page::Replies => self.load_quick_replies(),
             Page::Shortcut(name) => {
                 self.business.shortcut = messages::ShortcutEdit::named(name);
@@ -343,6 +402,7 @@ impl App {
     pub(super) fn business_title(&self) -> String {
         match &self.business.page {
             Page::Shortcut(name) => format!("/{name}"),
+            Page::Bot(id) => self.business.bots.iter().flatten().find(|b| b.id == *id).map(|b| b.name.clone()).unwrap_or_else(|| l!("Чат-бот", "Chatbot").to_owned()),
             page => features().into_iter().find(|f| &f.page == page).map_or(l!("Telegram Business", "Telegram Business"), |f| f.title).to_owned(),
         }
     }
@@ -354,6 +414,7 @@ impl App {
             Page::Shortcut(name) if name == messages::GREETING => Page::Greeting,
             Page::Shortcut(name) if name == messages::AWAY => Page::Away,
             Page::Shortcut(_) => Page::Replies,
+            Page::Bot(_) => Page::Bots,
             _ => Page::Main,
         };
         self.open_business_page(to);
@@ -371,41 +432,119 @@ impl App {
             Page::Greeting => self.greeting_page(ui),
             Page::Away => self.away_page(ui),
             Page::Bots => self.bots_page(ui),
+            Page::Bot(id) => self.bot_page(ui, id),
             Page::Links => self.chat_links_page(ui),
             Page::Intro => self.intro_page(ui),
         });
     }
 
     fn intro_page(&mut self, ui: &mut Ui) {
-        let saved = self.business.my.as_ref().map(|m| m.intro.clone().unwrap_or_default());
-        let Some(saved) = saved else {
+        let Some(saved) = self.business.my.as_ref().map(|m| m.intro.clone().unwrap_or_default()) else {
             ui.add(egui::Spinner::new().color(ink_dim()));
             return;
         };
-        let draft = self.business.intro.get_or_insert_with(|| (saved.title.clone(), saved.description.clone()));
+        let has_saved = self.business.my.as_ref().and_then(|m| m.intro.as_ref()).is_some();
+        let draft = self.business.intro.get_or_insert_with(|| IntroDraft {
+            title: saved.title.clone(),
+            description: saved.description.clone(),
+            sticker: saved.sticker.clone(),
+            picker_open: false,
+        });
         hint(ui, l!("Замість стандартного «Немає повідомлень» нові клієнти побачать це, перш ніж написати вам.", "Instead of the default \"No messages here yet\", new customers see this before they write to you."));
         ui.add_space(8.0);
-        field(ui, &mut draft.0, l!("Заголовок", "Title"));
-        if draft.0.chars().count() > INTRO_TITLE_MAX {
-            draft.0 = draft.0.chars().take(INTRO_TITLE_MAX).collect();
+        field(ui, &mut draft.title, l!("Заголовок", "Title"));
+        if draft.title.chars().count() > INTRO_TITLE_MAX {
+            draft.title = draft.title.chars().take(INTRO_TITLE_MAX).collect();
         }
         ui.add_space(6.0);
-        field(ui, &mut draft.1, l!("Текст", "Message"));
-        if draft.1.chars().count() > INTRO_TEXT_MAX {
-            draft.1 = draft.1.chars().take(INTRO_TEXT_MAX).collect();
+        field(ui, &mut draft.description, l!("Текст", "Message"));
+        if draft.description.chars().count() > INTRO_TEXT_MAX {
+            draft.description = draft.description.chars().take(INTRO_TEXT_MAX).collect();
         }
-        hint(ui, l!("Стікер до вітальної сторінки можна додати в офіційному застосунку.", "A sticker for the intro can be added in the official app."));
         ui.add_space(8.0);
-        let (title, text) = (draft.0.trim().to_owned(), draft.1.trim().to_owned());
-        let changed = (title.as_str(), text.as_str()) != (saved.title.as_str(), saved.description.as_str());
-        let mut cmd = None;
-        if wide_button(ui, "business-intro-save", l!("Зберегти", "Save"), true, changed && !title.is_empty() && !text.is_empty()) {
-            cmd = Some(BusinessCmd::SetIntro(Some(Intro { title, description: text })));
+        section_title(ui, l!("Стікер", "Sticker"));
+        let mut load_picker = false;
+        ui.horizontal(|ui| {
+            let slot = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover()).0;
+            glass::glass(ui.painter(), slot, Glass::tinted(14.0, ACCENT, 40));
+            if let Some(s) = &draft.sticker {
+                match self.textures.get(&ImgKey::Page(s.id)).or_else(|| self.textures.get(&ImgKey::Sticker(s.id))) {
+                    Some(tex) => glass::image_contain(ui.painter(), slot.shrink(4.0), tex),
+                    None if !s.emoji.is_empty() => {
+                        ui.painter().text(slot.center(), Align2::CENTER_CENTER, &s.emoji, FontId::proportional(30.0), ink());
+                    }
+                    None => icons::draw(ui.painter(), Rect::from_center_size(slot.center(), vec2(24.0, 24.0)), Icon::Smile, ink_dim()),
+                }
+            } else {
+                icons::draw(ui.painter(), Rect::from_center_size(slot.center(), vec2(24.0, 24.0)), Icon::Smile, ink_dim());
+            }
+            ui.vertical(|ui| {
+                let pick_label = if draft.picker_open { l!("Сховати стікери", "Hide stickers") } else { l!("Обрати стікер", "Choose sticker") };
+                let r = ui.allocate_exact_size(vec2(170.0, 32.0), Sense::hover()).0;
+                if glass::button(ui, r, "intro-sticker-pick", pick_label, false, true).clicked() {
+                    draft.picker_open = !draft.picker_open;
+                    load_picker = draft.picker_open;
+                }
+                if draft.sticker.is_some() {
+                    let r = ui.allocate_exact_size(vec2(170.0, 30.0), Sense::hover()).0;
+                    if glass::tone_button(ui, r, "intro-sticker-clear", l!("Прибрати стікер", "Remove sticker"), glass::danger()).clicked() {
+                        draft.sticker = None;
+                    }
+                }
+            });
+        });
+        let picker_open = draft.picker_open;
+        let (title, text, sticker) = (draft.title.trim().to_owned(), draft.description.trim().to_owned(), draft.sticker.clone());
+        let mut chosen_sticker = None;
+        if picker_open {
+            if load_picker {
+                self.request_stickers();
+            }
+            let candidates: Vec<(i64, String)> = self.stickers.sets.iter().flat_map(|s| s.stickers.iter().cloned()).take(24).collect();
+            self.want_sticker_thumbs(candidates.iter().map(|(id, _)| *id));
+            ui.add_space(6.0);
+            if candidates.is_empty() {
+                hint(ui, l!("Завантаження стікерів…", "Loading stickers…"));
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    for (sid, emoji) in candidates {
+                        let (cell, resp) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::click());
+                        let selected = sticker.as_ref().is_some_and(|s| s.id == sid);
+                        if selected || resp.hovered() {
+                            ui.painter().rect_filled(cell, 10.0, glass::veil(if selected { 38 } else { 18 }));
+                        }
+                        match self.textures.get(&ImgKey::Sticker(sid)) {
+                            Some(t) => glass::image_contain(ui.painter(), cell.shrink(4.0), t),
+                            None => drop(ui.painter().text(cell.center(), Align2::CENTER_CENTER, &emoji, FontId::proportional(24.0), ink())),
+                        }
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            chosen_sticker = Some(IntroSticker { id: sid, access_hash: 0, file_reference: Vec::new(), emoji });
+                        }
+                    }
+                });
+            }
         }
-        if self.business.my.as_ref().and_then(|m| m.intro.as_ref()).is_some() {
+        if let Some(s) = chosen_sticker
+            && let Some(d) = &mut self.business.intro
+        {
+            d.sticker = Some(s);
+            d.picker_open = false;
+        }
+        ui.add_space(8.0);
+        let cur_sticker = self.business.intro.as_ref().and_then(|d| d.sticker.clone());
+        let saved_sid = saved.sticker.as_ref().map(|s| s.id);
+        let cur_sid = cur_sticker.as_ref().map(|s| s.id);
+        let changed = (title.as_str(), text.as_str(), cur_sid) != (saved.title.as_str(), saved.description.as_str(), saved_sid);
+        let non_empty = !(title.is_empty() && text.is_empty() && cur_sticker.is_none()) && (cur_sticker.is_some() || (!title.is_empty() && !text.is_empty()));
+        let mut cmd = None;
+        if wide_button(ui, "business-intro-save", l!("Зберегти", "Save"), true, changed && non_empty) {
+            cmd = Some(BusinessCmd::SetIntro(Some(Intro { title, description: text, sticker: cur_sticker })));
+        }
+        if has_saved {
             ui.add_space(6.0);
             if info::danger_row(ui, l!("Прибрати вітальну сторінку", "Remove Intro")).clicked() {
-                self.business.intro = Some((String::new(), String::new()));
+                self.business.intro = Some(IntroDraft { title: String::new(), description: String::new(), sticker: None, picker_open: false });
                 cmd = Some(BusinessCmd::SetIntro(None));
             }
         }
@@ -451,30 +590,55 @@ impl App {
     }
 
     fn location_page(&mut self, ui: &mut Ui) {
-        let saved = self.business.my.as_ref().map(|m| m.address.clone());
-        let Some(saved) = saved else {
+        let Some(saved) = self.business.my.as_ref().map(|m| (m.address.clone(), m.geo)) else {
             ui.add(egui::Spinner::new().color(ink_dim()));
             return;
         };
-        let draft = self.business.address.get_or_insert_with(|| saved.clone());
+        let draft = self.business.location.get_or_insert_with(|| {
+            let (lat, lon) = saved.1.map(|(a, b)| (format!("{a:.5}"), format!("{b:.5}"))).unwrap_or_default();
+            (saved.0.clone(), lat, lon)
+        });
         hint(ui, l!("Якщо у вас є магазин чи офіс, куди можуть прийти клієнти, вкажіть його адресу.", "If you have a physical store that customers can visit, share its location."));
         ui.add_space(8.0);
-        field(ui, draft, l!("Введіть адресу", "Enter Address"));
-        if draft.chars().count() > ADDRESS_MAX {
-            *draft = draft.chars().take(ADDRESS_MAX).collect();
+        field(ui, &mut draft.0, l!("Введіть адресу", "Enter Address"));
+        if draft.0.chars().count() > ADDRESS_MAX {
+            draft.0 = draft.0.chars().take(ADDRESS_MAX).collect();
+        }
+        ui.add_space(6.0);
+        section_title(ui, l!("Точка на карті (необов'язково)", "Map point (optional)"));
+        let has_geo = !draft.1.is_empty() || !draft.2.is_empty();
+        ui.horizontal(|ui| {
+            let extra = if has_geo { 44.0 } else { 0.0 };
+            let fw = ((ui.available_width() - 8.0 - extra) / 2.0).max(80.0);
+            let r1 = ui.allocate_exact_size(vec2(fw, 36.0), Sense::hover()).0;
+            glass::text_field(ui, r1, &mut draft.1, l!("Широта", "Latitude"), false);
+            let r2 = ui.allocate_exact_size(vec2(fw, 36.0), Sense::hover()).0;
+            glass::text_field(ui, r2, &mut draft.2, l!("Довгота", "Longitude"), false);
+            if has_geo {
+                let cr = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover()).0;
+                if glass::icon_button(ui, cr, "business-geo-clear", Icon::Close, false, true).on_hover_text(l!("Очистити", "Clear")).clicked() {
+                    draft.1.clear();
+                    draft.2.clear();
+                }
+            }
+        });
+        let geo_res = parse_geo(&draft.1, &draft.2);
+        if let Err(err) = geo_res {
+            ui.label(egui::RichText::new(err).color(glass::danger()).size(12.5));
         }
         ui.add_space(8.0);
-        let changed = draft.trim() != saved;
-        let text = draft.clone();
+        let address = draft.0.trim().to_owned();
+        let geo = geo_res.ok().flatten();
+        let changed = (address.as_str(), geo) != (saved.0.as_str(), saved.1);
         let mut cmd = None;
-        if wide_button(ui, "business-location-save", l!("Зберегти", "Save"), true, changed && !text.trim().is_empty()) {
-            cmd = Some(BusinessCmd::SetLocation(text));
+        if wide_button(ui, "business-location-save", l!("Зберегти", "Save"), true, changed && !address.is_empty() && geo_res.is_ok()) {
+            cmd = Some(BusinessCmd::SetLocation { address, geo });
         }
-        if !saved.is_empty() {
+        if !saved.0.is_empty() || saved.1.is_some() {
             ui.add_space(6.0);
             if info::danger_row(ui, l!("Видалити розташування", "Remove Location")).clicked() {
-                self.business.address = Some(String::new());
-                cmd = Some(BusinessCmd::SetLocation(String::new()));
+                self.business.location = Some((String::new(), String::new(), String::new()));
+                cmd = Some(BusinessCmd::SetLocation { address: String::new(), geo: None });
             }
         }
         if let Some(cmd) = cmd {
@@ -482,14 +646,75 @@ impl App {
         }
     }
 
-    /// Address and opening hours in a business's profile.
-    pub(super) fn business_rows(&self, ui: &mut Ui, info: &BusinessInfo) {
+    /// Address, map coordinates (returns a map URL on click), and opening hours in a business's profile.
+    pub(super) fn business_rows(&self, ui: &mut Ui, info: &BusinessInfo) -> Option<String> {
+        let mut open_url = None;
         if !info.address.is_empty() && info::info_row(ui, Icon::Location, &info.address, l!("Розташування", "Location")).clicked() {
             ui.ctx().copy_text(info.address.clone());
+        }
+        if let Some((lat, lon)) = info.geo {
+            let coords = format!("{lat:.5}, {lon:.5}");
+            if info::info_row(ui, Icon::Globe, &coords, l!("Відкрити на карті", "Open on map")).clicked() {
+                open_url = Some(format!("https://maps.google.com/?q={lat},{lon}"));
+            }
         }
         if let Some(h) = &info.hours {
             hours::profile_hours(ui, h, info.offset);
         }
+        open_url
+    }
+
+    /// Stores or clears a user's business intro when `Ev::ChatDetails` arrives.
+    pub(super) fn record_business_intro(&mut self, peer: PeerId, info: Option<&BusinessInfo>) {
+        match info.and_then(|b| b.intro.clone()) {
+            Some(intro) => drop(self.business.intros.insert(peer, intro)),
+            None => drop(self.business.intros.remove(&peer)),
+        }
+    }
+
+    /// Renders a centered glass intro card on an empty private chat; requests `LoadChatInfo` once.
+    pub(super) fn business_intro_card(&mut self, ui: &mut Ui, peer: PeerId) -> bool {
+        if self.business.intro_asked.insert(peer) {
+            self.send(Cmd::LoadChatInfo(peer));
+        }
+        let Some(intro) = self.business.intros.get(&peer).cloned() else { return false };
+        ui.add_space(48.0);
+        ui.vertical_centered(|ui| {
+            let w = (ui.available_width() - 48.0).clamp(220.0, 340.0);
+            let title_g = ui.painter().layout(intro.title.clone(), FontId::new(17.0, egui::FontFamily::Name(format::BOLD.into())), ink(), w - 36.0);
+            let desc_g = ui.painter().layout(intro.description.clone(), FontId::proportional(14.0), ink_dim(), w - 36.0);
+            let top_h = if intro.sticker.is_some() { 96.0 } else { 52.0 };
+            let h = top_h + title_g.size().y + if intro.description.is_empty() { 0.0 } else { 8.0 + desc_g.size().y } + 36.0;
+            let (card, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+            let p = ui.painter();
+            glass::glass(p, card, Glass::panel(24.0));
+            let mut y = card.top() + 20.0;
+            match &intro.sticker {
+                Some(s) => {
+                    let slot = Rect::from_center_size(pos2(card.center().x, y + 40.0), vec2(80.0, 80.0));
+                    match self.textures.get(&ImgKey::Page(s.id)).or_else(|| self.textures.get(&ImgKey::Sticker(s.id))) {
+                        Some(tex) => glass::image_contain(p, slot, tex),
+                        None if !s.emoji.is_empty() => drop(p.text(slot.center(), Align2::CENTER_CENTER, &s.emoji, FontId::proportional(52.0), ink())),
+                        None => icons::draw(p, Rect::from_center_size(slot.center(), vec2(36.0, 36.0)), Icon::Hand, ACCENT),
+                    }
+                    y += 92.0;
+                }
+                None => {
+                    let badge = Rect::from_center_size(pos2(card.center().x, y + 20.0), vec2(40.0, 40.0));
+                    glass::glass(p, badge, Glass::tinted(20.0, ACCENT, 110));
+                    icons::draw(p, Rect::from_center_size(badge.center(), vec2(20.0, 20.0)), Icon::Hand, ink());
+                    y += 50.0;
+                }
+            }
+            if !intro.title.is_empty() {
+                p.galley(pos2(card.center().x - title_g.size().x / 2.0, y), title_g.clone(), ink());
+                y += title_g.size().y + 8.0;
+            }
+            if !intro.description.is_empty() {
+                p.galley(pos2(card.center().x - desc_g.size().x / 2.0, y), desc_g, ink_dim());
+            }
+        });
+        true
     }
 
     /// Quick replies matching what follows "/" in a private chat; asks for them once.
@@ -502,6 +727,12 @@ impl App {
         }
         let q = query.to_lowercase();
         self.business.quick.iter().filter(|r| r.name.to_lowercase().starts_with(&q)).cloned().collect()
+    }
+
+    /// Matching quick reply id when `text` is a bare `/<shortcut>` typed without using the popup.
+    pub(super) fn quick_reply_match(&self, text: &str) -> Option<i32> {
+        let name = quick_reply_name(text)?;
+        self.business.quick.iter().find(|r| r.name.eq_ignore_ascii_case(name)).map(|r| r.id)
     }
 
     pub(super) fn send_quick_reply(&mut self, peer: PeerId, shortcut: i32) {
@@ -526,5 +757,27 @@ mod tests {
         assert_eq!(lines[6], vec![Line::FullDay]);
         assert_eq!(clock_text(DAY), "24:00");
         assert_eq!(clock_text(DAY + 90), "01:30");
+    }
+
+    #[test]
+    fn geo_coords() {
+        assert_eq!(parse_geo("", ""), Ok(None));
+        assert_eq!(parse_geo(" 50.4501 ", "30.5234"), Ok(Some((50.4501, 30.5234))));
+        assert!(parse_geo("50.45", "").is_err());
+        assert!(parse_geo("91", "30").is_err());
+        assert!(parse_geo("50", "181").is_err());
+        assert!(parse_geo("abc", "30").is_err());
+    }
+
+    #[test]
+    fn shortcut_matching() {
+        assert_eq!(quick_reply_name("/hello"), Some("hello"));
+        assert_eq!(quick_reply_name("  /prices  "), Some("prices"));
+        assert_eq!(quick_reply_name("/"), None);
+        assert_eq!(quick_reply_name("/hello world"), None);
+        assert_eq!(quick_reply_name("hello"), None);
+        let list = [QuickReply { id: 7, name: "Hello".into(), top: String::new(), count: 1 }];
+        let found = quick_reply_name("/hello").and_then(|n| list.iter().find(|r| r.name.eq_ignore_ascii_case(n)).map(|r| r.id));
+        assert_eq!(found, Some(7));
     }
 }

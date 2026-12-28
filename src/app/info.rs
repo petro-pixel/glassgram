@@ -262,6 +262,7 @@ impl App {
                 }
                 let gifts = details.gifts > 0;
                 let welcome = details.has_welcome_messages;
+                self.record_business_intro(peer, details.business.as_ref());
                 if let Some(info) = self.info.as_mut().filter(|i| i.peer == peer) {
                     info.details = Some(details);
                 }
@@ -613,8 +614,10 @@ impl App {
             let text = if today { format!("🎂 {}", super::birthdays::birthday_label(b)) } else { super::birthdays::birthday_label(b) };
             info_row(ui, Icon::Cake, &text, if today { l!("Сьогодні день народження", "Birthday today") } else { l!("День народження", "Birthday") });
         }
-        if let Some(b) = &d.business {
-            self.business_rows(ui, b);
+        if let Some(b) = &d.business
+            && let Some(url) = self.business_rows(ui, b)
+        {
+            todo.push(Do::OpenUrl(url));
         }
         if chat.kind == ChatKind::User && self.profile_music_row(ui, chat.id) {
             todo.push(Do::ProfileMusic);

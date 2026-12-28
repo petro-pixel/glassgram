@@ -214,7 +214,7 @@ impl Worker {
                 let notifs = self.notifs.clone();
                 let (refs, names, loader) = (self.refs.clone(), self.names.clone(), self.loader.clone());
                 tokio::spawn(async move {
-                    let (res, video) = match details(&client, r).await {
+                    let (res, video) = match details(&client, r, loader.as_ref()).await {
                         Ok((d, channel, video)) => (Ok((d, channel)), video),
                         Err(e) => (Err(e), None),
                     };
@@ -481,7 +481,7 @@ async fn fetch_avatar_video(client: &Client, peer: PeerId, v: AvatarVideo) -> Re
     Ok(path)
 }
 
-async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Peer>, Option<AvatarVideo>), String> {
+async fn details(client: &Client, r: PeerRef, loader: Option<&super::Loader>) -> Result<(ChatDetails, Option<Peer>, Option<AvatarVideo>), String> {
     let mut d = ChatDetails::default();
     let mut channel = None;
     let mut video = None;
@@ -489,7 +489,7 @@ async fn details(client: &Client, r: PeerRef) -> Result<(ChatDetails, Option<Pee
         PeerKind::User => {
             let tl::enums::users::UserFull::Full(f) = client.invoke(&tl::functions::users::GetFullUser { id: r.into() }).await.map_err(|e| e.to_string())?;
             let tl::enums::UserFull::Full(u) = f.full_user;
-            d.business = super::business::info_of(client, &u).await;
+            d.business = super::business::info_of(client, loader, &u).await;
             d.about = u.about.unwrap_or_default();
             d.common = u.common_chats_count;
             d.blocked = u.blocked;

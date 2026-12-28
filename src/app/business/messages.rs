@@ -18,6 +18,8 @@ pub(in crate::app) struct ShortcutEdit {
     new_text: String,
     /// A message being edited: id and text.
     editing: Option<(i32, String)>,
+    /// File chosen on the dialog thread: `(shortcut_name, path)`.
+    file_pick: Option<std::sync::mpsc::Receiver<(String, PathBuf)>>,
 }
 
 impl ShortcutEdit {
@@ -76,8 +78,88 @@ fn name_problem(name: &str) -> Option<&'static str> {
     (name.chars().count() > NAME_MAX).then_some(l!("Не більше 32 символів", "At most 32 characters"))
 }
 
-/// "All 1-to-1 chats except…" or "Only selected chats…", and the chat types.
-fn recipients_editor(ui: &mut Ui, id: &str, r: &mut Recipients) {
+/// Removable user pills plus an expandable search/add picker over private chats (`ChatKind::User`).
+pub(super) fn user_pills_and_picker(
+    ui: &mut Ui,
+    id: &str,
+    users: &mut Vec<(PeerId, String)>,
+    exclude_other: &[PeerId],
+    chats: &[ChatInfo],
+    textures: &textures::Textures,
+    picker: &mut (bool, String),
+) {
+    let mut remove = None;
+    if !users.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for (idx, (pid, name)) in users.iter().enumerate() {
+                let shown = if name.is_empty() {
+                    chats.iter().find(|c| c.id == *pid).map(|c| c.title.as_str()).unwrap_or("…")
+                } else {
+                    name.as_str()
+                };
+                let label = format!("{shown}  ✕");
+                if info::chip(ui, &label, true).on_hover_text(l!("Прибрати", "Remove")).clicked() {
+                    remove = Some(idx);
+                }
+            }
+        });
+        ui.add_space(4.0);
+    }
+    if let Some(idx) = remove {
+        users.remove(idx);
+    }
+    if !picker.0 {
+        let r = ui.allocate_exact_size(vec2(170.0, 32.0), Sense::hover()).0;
+        if glass::button(ui, r, (id, "add-user"), l!("Додати чат", "Add chat"), false, true).clicked() {
+            picker.0 = true;
+            picker.1.clear();
+        }
+        return;
+    }
+    let r = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover()).0;
+    glass::search_field(ui, r, &mut picker.1, l!("Пошук особистих чатів", "Search private chats"));
+    let q = picker.1.trim().to_lowercase();
+    let mut chosen = None;
+    let matches: Vec<&ChatInfo> = chats
+        .iter()
+        .filter(|c| {
+            c.kind == ChatKind::User
+                && !users.iter().any(|(u, _)| *u == c.id)
+                && !exclude_other.contains(&c.id)
+                && (q.is_empty() || c.title.to_lowercase().contains(&q))
+        })
+        .take(6)
+        .collect();
+    if matches.is_empty() {
+        hint(ui, l!("Особистих чатів не знайдено.", "No private chats found."));
+    }
+    for c in matches {
+        let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+        let p = ui.painter();
+        if resp.hovered() {
+            p.rect_filled(row, 12.0, glass::veil(16));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        glass::avatar(p, pos2(row.left() + 24.0, row.center().y), 14.0, &c.title, c.id.bot_api_dialog_id_unchecked(), None, textures.get(&ImgKey::Avatar(c.id)));
+        p.galley(pos2(row.left() + 46.0, row.center().y - 9.0), elided(ui, &c.title, 14.0, ink(), row.width() - 56.0), ink());
+        if resp.clicked() {
+            chosen = Some((c.id, c.title.clone()));
+        }
+    }
+    if let Some(pair) = chosen {
+        users.push(pair);
+        picker.1.clear();
+    }
+    let r = ui.allocate_exact_size(vec2(120.0, 30.0), Sense::hover()).0;
+    if glass::button(ui, r, (id, "done-user"), l!("Готово", "Done"), false, true).clicked() {
+        picker.0 = false;
+        picker.1.clear();
+    }
+}
+
+/// "All 1-to-1 chats except…" or "Only selected chats…", chat types, and individual chat picker.
+fn recipients_editor(ui: &mut Ui, id: &str, r: &mut Recipients, chats: &[ChatInfo], textures: &textures::Textures, picker: &mut (bool, String)) {
     section_title(ui, l!("Отримувачі", "Recipients"));
     let mut all = r.exclude_selected;
     settings_pages::choice(ui, id, &mut all, &[(true, l!("Усі особисті чати, крім…", "All 1-to-1 Chats Except…")), (false, l!("Лише вибрані чати…", "Only Selected Chats…"))], 200.0);
@@ -94,12 +176,8 @@ fn recipients_editor(ui: &mut Ui, id: &str, r: &mut Recipients) {
             *on = !*on;
         }
     }
-    if !r.users.is_empty() {
-        let names = r.users.iter().map(|(_, n)| n.as_str()).filter(|n| !n.is_empty()).collect::<Vec<_>>().join(", ");
-        let n = r.users.len();
-        let text = if all { lp!(n, ["Виключено {n} чат", "Виключено {n} чати", "Виключено {n} чатів"], ["{n} chat excluded", "{n} chats excluded"]) } else { lp!(n, ["Вибрано {n} чат", "Вибрано {n} чати", "Вибрано {n} чатів"], ["{n} chat selected", "{n} chats selected"]) };
-        hint(ui, &format!("{text}: {names}"));
-    }
+    section_title(ui, if all { l!("Виключені чати", "Excluded chats") } else { l!("Вибрані чати", "Selected chats") });
+    user_pills_and_picker(ui, id, &mut r.users, &[], chats, textures, picker);
 }
 
 /// "Only selected" with nothing selected would send to no one.
@@ -146,7 +224,20 @@ impl App {
         let id = self.business.quick.iter().find(|q| q.name == name).map(|q| q.id);
         let mut cmd = None;
         let special = name == GREETING || name == AWAY;
+        let ctx = self.ctx.clone();
         let b = &mut self.business;
+        if let Some(rx) = &b.shortcut.file_pick {
+            match rx.try_recv() {
+                Ok((sc, path)) => {
+                    let caption = b.shortcut.new_text.trim().to_owned();
+                    b.shortcut.new_text.clear();
+                    b.shortcut.file_pick = None;
+                    cmd = Some(BusinessCmd::AddQuickMedia { shortcut: sc, path, caption });
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => b.shortcut.file_pick = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         match id.map(|id| b.msgs.get(&id)) {
             Some(None) => {
                 ui.add(egui::Spinner::new().color(ink_dim()));
@@ -167,7 +258,32 @@ impl App {
         let (_, submitted) = glass::text_area(ui, r, &mut b.shortcut.new_text, l!("Нове повідомлення…", "New message…"), egui::Modifiers::CTRL);
         ui.add_space(6.0);
         let text = b.shortcut.new_text.trim().to_owned();
-        if (wide_button(ui, "quick-send", l!("Додати повідомлення", "Add Message"), true, !text.is_empty()) || submitted) && !text.is_empty() {
+        let picking = b.shortcut.file_pick.is_some();
+        let mut attach = false;
+        let mut add = submitted;
+        ui.horizontal(|ui| {
+            let bw = (ui.available_width() - 44.0).max(80.0);
+            let br = ui.allocate_exact_size(vec2(bw, 36.0), Sense::hover()).0;
+            if glass::button(ui, br, "quick-send", l!("Додати повідомлення", "Add Message"), true, !text.is_empty()).clicked() {
+                add = true;
+            }
+            let ar = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover()).0;
+            if glass::icon_button(ui, ar, "quick-attach", Icon::Attach, false, !picking).on_hover_text(l!("Прикріпити файл", "Attach file")).clicked() {
+                attach = true;
+            }
+        });
+        if attach {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let sc = name.to_owned();
+            let title = l!("Прикріпити файл", "Attach file");
+            b.shortcut.file_pick = Some(rx);
+            std::thread::spawn(move || {
+                if let Some(path) = rfd::FileDialog::new().set_title(title).pick_file() {
+                    let _ = tx.send((sc, path));
+                }
+                ctx.request_repaint();
+            });
+        } else if add && !text.is_empty() {
             cmd = Some(BusinessCmd::AddQuickMessage { shortcut: name.to_owned(), text });
             b.shortcut.new_text.clear();
         }
@@ -247,7 +363,7 @@ impl App {
             edit.on = !edit.on;
         }
         if edit.on {
-            recipients_editor(ui, "greet-recipients", &mut edit.recipients);
+            recipients_editor(ui, "greet-recipients", &mut edit.recipients, &self.chats, &self.textures, &mut self.business.picker);
             section_title(ui, l!("Період без активності", "Period of No Activity"));
             let labels: Vec<(i32, String)> = [7, 14, 21, 28].into_iter().map(|n| (n, lp!(n, ["{n} день", "{n} дні", "{n} днів"], ["{n} day", "{n} days"]))).collect();
             let options: Vec<(i32, &str)> = labels.iter().map(|(n, l)| (*n, l.as_str())).collect();
@@ -296,7 +412,7 @@ impl App {
             if toggle_row(ui, l!("Лише коли я не в мережі", "Only if Offline"), edit.offline_only, true) {
                 edit.offline_only = !edit.offline_only;
             }
-            recipients_editor(ui, "away-recipients", &mut edit.recipients);
+            recipients_editor(ui, "away-recipients", &mut edit.recipients, &self.chats, &self.textures, &mut self.business.picker);
         }
         ui.add_space(10.0);
         let schedule = match edit.kind {
@@ -378,12 +494,26 @@ fn message_box(ui: &mut Ui, shortcut: i32, m: &QuickMsg, editing: &mut Option<(i
         }
         // The list shows the text as it reads; markup stays for editing.
         let plain = format::parse(&m.text).0;
-        let text = if plain.is_empty() && m.media { l!("📎 Вкладення", "📎 Attachment").to_owned() } else if m.media { format!("📎 {plain}") } else { plain };
+        let media_text = if m.media_label.is_empty() { l!("Вкладення", "Attachment") } else { m.media_label.as_str() };
         ui.horizontal(|ui| {
             let w = ui.available_width() - 80.0;
             ui.allocate_ui(vec2(w, 0.0), |ui| {
                 ui.set_width(w);
-                ui.add(egui::Label::new(egui::RichText::new(text).color(ink()).size(14.0)).wrap());
+                if m.media {
+                    let g = ui.painter().layout_no_wrap(media_text.to_owned(), FontId::proportional(12.0), ink());
+                    let (badge, _) = ui.allocate_exact_size(vec2((g.size().x + 30.0).min(w), 24.0), Sense::hover());
+                    ui.painter().rect_filled(badge, 12.0, glass::veil(24));
+                    icons::draw(ui.painter(), Rect::from_center_size(pos2(badge.left() + 12.0, badge.center().y), vec2(13.0, 13.0)), Icon::Attach, ink_dim());
+                    ui.painter().galley(pos2(badge.left() + 23.0, badge.center().y - g.size().y / 2.0), elided(ui, media_text, 12.0, ink(), badge.width() - 30.0), ink());
+                    if !plain.is_empty() {
+                        ui.add_space(4.0);
+                    }
+                }
+                if !plain.is_empty() {
+                    ui.add(egui::Label::new(egui::RichText::new(plain).color(ink()).size(14.0)).wrap());
+                } else if !m.media {
+                    ui.add(egui::Label::new(egui::RichText::new(l!("📎 Вкладення", "📎 Attachment")).color(ink_dim()).size(14.0)).wrap());
+                }
             });
             let (r, _) = ui.allocate_exact_size(vec2(76.0, 32.0), Sense::hover());
             let edit = Rect::from_min_size(r.min, vec2(34.0, 32.0));
